@@ -1,0 +1,8 @@
+description: Subdomain enumeration + basic web scan + nuclei
+
+include:
+  - subdomain-enum
+  - web-basic
+
+modules:
+  - nuclei

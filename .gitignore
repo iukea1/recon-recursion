@@ -1,0 +1,8 @@
+# bbot config, API keys and scan output
+custom_bbot/
+secrets.yml
+scans/
+*.sqlite3
+debug.log
+.venv/
+.DS_Store
