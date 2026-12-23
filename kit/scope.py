@@ -13,10 +13,12 @@ from pathlib import Path
 
 import yaml
 
-from . import TARGETS, KitError
+from . import TARGETS, KitError, limits
+from .limits import Limits
 
 INTENSITIES = ("passive", "standard", "full")  # ordered, quietest first
-SCOPE_KEYS = {"description", "authorization", "targets", "blacklist", "strict_scope"}
+KINDS = ("owned", "supplier")
+SCOPE_KEYS = {"description", "kind", "authorization", "targets", "blacklist", "strict_scope", "limits"}
 AUTH_KEYS = {"granted_by", "reference", "expires", "max_intensity"}
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 HOST = re.compile(r"(?!-)[a-z0-9_-]{1,63}(\.[a-z0-9_-]{1,63})+", re.I)
@@ -33,13 +35,17 @@ class Scope:
     max_intensity: str = "standard"
     blacklist: list = field(default_factory=list)
     strict: bool = False
+    kind: str = "owned"  # a supplier's systems are not ours to test, so only passive scans
+    limits: Limits | None = None
+    description: str = ""
 
     def expired(self, today=None):
         return (today or dt.datetime.now(dt.timezone.utc).date()) > self.expires
 
     def as_preset(self):
         """The subset of the scope file that BBOT itself enforces."""
-        preset = {"targets": self.targets, "config": {"scope": {"strict": self.strict}}}
+        pace = self.limits.config() if self.limits else {}
+        preset = {"targets": self.targets, "config": {"scope": {"strict": self.strict}, **pace}}
         if self.blacklist:
             preset["blacklist"] = self.blacklist
         return preset
@@ -57,9 +63,7 @@ def _check_target(entry, where):
         net = ipaddress.ip_network(entry, strict=False)
     except ValueError:
         if not HOST.fullmatch(entry):
-            raise KitError(
-                f"{where}: target '{entry}' is not a domain name, IP address or CIDR range"
-            ) from None
+            raise KitError(f"{where}: target '{entry}' is not a domain name, IP address or CIDR range") from None
         return
     if net.prefixlen < WIDEST_NETWORK[net.version]:
         raise KitError(f"{where}: target '{entry}' is wider than /{WIDEST_NETWORK[net.version]}; split it up")
@@ -81,9 +85,16 @@ def parse(name, data, where):
     expires = auth.get("expires")
     if type(expires) is not dt.date:
         raise KitError(f"{where}: authorization.expires must be a date such as 2027-03-31")
-    intensity = auth.get("max_intensity", "standard")
+    kind = data.get("kind", "owned")
+    if kind not in KINDS:
+        raise KitError(f"{where}: kind must be one of {', '.join(KINDS)}")
+    intensity = auth.get("max_intensity", "passive" if kind == "supplier" else "standard")
     if intensity not in INTENSITIES:
         raise KitError(f"{where}: authorization.max_intensity must be one of {', '.join(INTENSITIES)}")
+    if kind == "supplier" and intensity != "passive":
+        raise KitError(
+            f"{where}: a supplier may only be watched passively. Set authorization.max_intensity to passive."
+        )
     strict = data.get("strict_scope", False)
     if not isinstance(strict, bool):
         raise KitError(f"{where}: strict_scope must be true or false")
@@ -103,12 +114,17 @@ def parse(name, data, where):
         targets=targets,
         blacklist=_string_list(data, "blacklist", where),
         strict=strict,
+        kind=kind,
+        limits=limits.parse(data.get("limits"), where),
+        description=str(data.get("description") or ""),
     )
 
 
 def load(name, directory=TARGETS):
     if not NAME.fullmatch(name):
         raise KitError(f"invalid target name '{name}': use lower-case letters, digits and hyphens")
+    if name == limits.EVERYTHING:
+        raise KitError(f"the name '{name}' is reserved for the emergency stop. Rename the scope file.")
     path = Path(directory) / f"{name}.yml"
     where = f"targets/{path.name}"
     if not path.is_file():

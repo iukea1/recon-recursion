@@ -32,6 +32,26 @@ def test_intensity_defaults_to_standard():
     assert parse(lambda d: d["authorization"].pop("max_intensity")).max_intensity == "standard"
 
 
+def test_supplier():
+    def supplier(d):
+        d["kind"] = "supplier"
+        d["authorization"].pop("max_intensity")
+
+    s = parse(supplier)
+    assert (s.kind, s.max_intensity) == ("supplier", "passive")
+    with pytest.raises(KitError, match="granted_by"):
+        parse(lambda d: supplier(d) or d["authorization"].pop("granted_by"))
+
+
+def test_limits_reach_bbot():
+    s = parse(lambda d: d.update(limits={"max_requests_per_second": 7}, description="Main site"))
+    assert s.description == "Main site" and s.kind == "owned"
+    config = s.as_preset()["config"]
+    assert config["scope"] == {"strict": False}
+    assert config["web"] == {"http_rate_limit": 7}
+    assert config["modules"]["nuclei"] == {"ratelimit": 7}
+
+
 def test_expiry_day_itself_is_allowed():
     s = parse()
     assert not s.expired(dt.date(2030, 1, 1))
@@ -57,6 +77,10 @@ def test_expiry_day_itself_is_allowed():
         (lambda d: d.update(targets=["0.0.0.0/0"]), "wider than /16"),
         (lambda d: d.update(blacklist="legacy.example.com"), "list of strings"),
         (lambda d: d.update(strict_scope="yes"), "strict_scope"),
+        (lambda d: d.update(kind="partner"), "kind must be one of"),
+        (lambda d: d.update(kind="supplier"), "only be watched passively"),
+        (lambda d: d.update(limits={"hours": "all"}), "limits.hours"),
+        (lambda d: d.update(limits={"rate": 3}), "unknown key 'limits.rate'"),
     ],
 )
 def test_bad_files_are_refused(change, message):
@@ -78,5 +102,21 @@ def test_broken_yaml_and_missing_file(tmp_path):
         scope.load("absent", tmp_path)
 
 
+def test_the_name_of_the_emergency_stop_is_reserved():
+    with pytest.raises(KitError, match="reserved"):
+        scope.load("all")
+
+
 def test_shipped_example_cannot_be_scanned():
-    assert scope.load("example").expired()
+    example = scope.load("example")
+    assert example.expired()
+    assert not example.limits  # a copy must not be limited to nights by surprise
+
+
+def test_the_limits_in_the_example_work_once_uncommented(tmp_path):
+    text = (scope.TARGETS / "example.yml").read_text()
+    head, limits = text.split("# limits:")
+    lines, rest = limits.split("\n\n", 1)
+    (tmp_path / "copy.yml").write_text(f"{head}limits:{lines.replace('#  ', '  ')}\n\n{rest}")
+    summary = "Mon, Tue, Wed, Thu 22:00-06:00 Europe/Berlin, max 20 requests/s"
+    assert scope.load("copy", tmp_path).limits.summary == summary

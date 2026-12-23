@@ -1,0 +1,123 @@
+// One exposure as a card: a single line until it is opened, then what it means, where it
+// came from, how to close it, and a button that proves it is closed.
+
+import { post } from "./api.js";
+import { ago, copy, day, fill, h, icon, scoreMark, toast } from "./ui.js";
+
+// Several steps often happen on one host (name, port, page), so they share one stop.
+export function trail(path, domains = []) {
+  const stops = [];
+  for (const step of path || []) {
+    if (step.type === "FINDING") continue;
+    const fallback = step.type.toLowerCase().replaceAll("_", " ");
+    const value = step.value || "", host = value.replace(/^\w+:\/\//, "").split(/[/:?#]/)[0] || stops.at(-1)?.host || fallback;
+    if (stops.at(-1)?.host !== host) stops.push({ host, steps: [] });
+    stops.at(-1).steps.push(step.label || step.text || value || fallback);
+  }
+  const short = (host) => {
+    const domain = domains.find((d) => host.endsWith(`.${d}`));
+    return domain ? host.slice(0, -domain.length - 1) : host;
+  };
+  return h("ol", { class: "trail", "aria-label": "How it was found" }, stops.map((stop) =>
+    h("li", null, h("span", { class: "hop cut", tabindex: 0, tip: () => h("div", { class: "hops" }, stop.steps.map((s) => h("div", null, s))) }, short(stop.host)))));
+}
+
+const CHECKED = {
+  gone: ["good", "Proven fixed"],
+  "still-there": ["warn", "Still there"],
+  unreachable: ["warn", "Couldn't reach it"],
+  inconclusive: ["warn", "No clear answer"],
+};
+
+function ticket(i) {
+  const p = i.playbook || {};
+  return [`# ${p.title || i.name}`, "", `**Where:** ${i.place}`, `**Priority:** ${i.score.value}/100 (${i.score.reasons.map((r) => r.label).join(", ")})`,
+    i.cves.length ? `**CVE:** ${i.cves.join(", ")}` : null, `**First seen:** ${day(i.first_seen)}`, "", p.risk, "", "## How to close it", ...(p.steps || []).map((s) => `- [ ] ${s}`), "",
+    "## How it was found", ...i.path.filter((s) => s.label).map((s) => `1. ${s.label}${s.value ? ` (${s.value})` : ""}`)].filter((l) => l !== null).join("\n");
+}
+
+export function issueCard(i, { target, domains, open, busy, supplier, ontoggle, refresh }) {
+  const p = i.playbook || {}, closed = i.status === "fixed";
+  const fold = h("div", { class: "fold" }, h("div", { id: `in-${i.id}` }));
+  const card = h("article", { class: `card${open ? " open" : ""}`, "data-id": i.id },
+    h("button", { "aria-expanded": String(!!open), "aria-controls": `in-${i.id}`, onclick: () => ontoggle(i.id) },
+      scoreMark(i.score.value, i.score.reasons),
+      h("span", { class: "grow" }, h("h3", { class: "cut" }, p.title || i.name), h("span", { class: "host cut" }, i.host || i.place)),
+      h("span", { class: "marks" },
+        i.exploited ? h("span", { class: "mark hot", tip: "Attackers are using this right now" }, "Exploited") : null,
+        i.returned ? h("span", { class: "mark", tip: "It was fixed before and came back" }, "Back") : null,
+        i.new ? h("span", { class: "mark", tip: "New since the last scan" }, "New") : null)),
+    fold);
+  const draw = () => fill(fold.firstChild, inside(i, { target, domains, busy, supplier, refresh, closed, p }));
+  if (open) draw();
+  card.fill = draw;
+  return card;
+}
+
+function inside(i, { target, domains, busy, supplier, refresh, closed, p }) {
+  const extra = h("div", { hidden: true });
+  const act = async (fields, done) => {
+    try {
+      await post(`/api/issue/${target}/${i.id}`, fields);
+      toast(done, "good");
+      refresh();
+    } catch (e) {
+      toast(e.message, "bad");
+    }
+  };
+  const show = (node) => {
+    fill(extra, node);
+    extra.hidden = false;
+    node.querySelector("input")?.focus();
+    requestAnimationFrame(() => node.scrollIntoView({ block: "nearest" }));
+  };
+  const assign = () => {
+    const name = h("input", { type: "text", placeholder: p.owner_hint || "Team or person", value: i.owner || "", "aria-label": "Owner", maxlength: 80 });
+    show(h("form", { class: "mini", onsubmit: (e) => { e.preventDefault(); act({ action: "assign", owner: name.value.trim() }, "Owner saved"); } }, name,
+      h("div", null, h("button", { class: "btn small main" }, "Save owner"))));
+  };
+  const accept = () => {
+    const why = h("input", { type: "text", placeholder: "Why is this OK for now?", "aria-label": "Reason", maxlength: 300 });
+    const until = (days) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
+    const pick = (days) => (why.value.trim() ? act({ action: "accept", until: until(days), reason: why.value.trim() }, `Accepted until ${day(until(days))}`) : (why.focus(), toast("Add a short reason first")));
+    show(h("div", { class: "mini" }, why, h("div", null, [[30, "30 days"], [90, "90 days"], [180, "6 months"]].map(([d, t]) => h("button", { class: "btn small", onclick: () => pick(d) }, t)))));
+  };
+  const verify = async (confirm) => {
+    try {
+      await post(`/api/verify/${target}/${i.id}`, confirm ? { confirm } : {});
+    } catch (e) {
+      toast(e.message, "bad");
+    }
+  };
+  // The gate wants a person for some tools, so the target has to be named.
+  const askFirst = () => {
+    const name = h("input", { type: "text", placeholder: `Type ${target} to confirm`, "aria-label": `Type ${target} to confirm`, autocomplete: "off", spellcheck: "false", oninput: () => (go.disabled = name.value.trim() !== target) });
+    const go = h("button", { class: "btn small main", disabled: true }, "Check");
+    show(h("form", { class: "mini", onsubmit: (e) => { e.preventDefault(); if (!go.disabled) verify(target); } }, h("p", null, "This check uses the intrusive tools of a full scan, so a person has to confirm it."), name, h("div", null, go)));
+  };
+  const key = `steps:${target}:${i.id}`, ticked = new Set(JSON.parse(sessionStorage.getItem(key) || "[]"));
+  const check = i.last_check && CHECKED[i.last_check.result];
+  return h("div", { class: "inside" },
+    p.risk ? h("p", null, p.risk) : null,
+    trail(i.path, domains),
+    closed ? null : h("ol", { class: "steps" }, (p.steps || []).map((s, n) => h("li", null, h("label", null,
+      h("input", { type: "checkbox", checked: ticked.has(n), onchange: (e) => { e.target.checked ? ticked.add(n) : ticked.delete(n); sessionStorage.setItem(key, JSON.stringify([...ticked])); } }), h("span", null, s))))),
+    check ? h("div", { class: `state ${check[0]}`, tip: i.last_check.detail }, `${check[1]}, ${ago(i.last_check.at)}`) : null,
+    i.status === "accepted" ? h("div", { class: "state", tip: i.reason }, `Accepted until ${day(i.accepted_until)}`) : null,
+    i.status === "unseen" ? h("div", { class: "state warn", tip: "The last scan didn't reach this place, so it may still be there." }, "Not seen lately, not proven fixed") : null,
+    h("div", { class: "acts" },
+      closed || i.status === "accepted" ? h("button", { class: "link", onclick: () => act({ action: "reopen" }, "Reopened") }, "Reopen") : [
+        supplier ? null : h("button", { class: `btn small main${busy ? " checking" : ""}`, disabled: !!busy, onclick: () => (i.needs_confirm ? askFirst() : verify()), tip: "Scans only this spot" }, busy ? "Checking" : "Check if fixed"),
+        h("button", { class: "link", onclick: assign, tip: i.owner ? "Change the owner" : null }, i.owner ? `Owner: ${i.owner}` : "Assign"),
+        i.last_check?.result === "unreachable" ? h("button", { class: "link", onclick: () => act({ action: "close", reason: "Shut down" }, "Marked as shut down") }, "It was shut down") : null,
+        h("button", { class: "link", onclick: accept, tip: "Live with this risk until a date" }, "Accept"),
+      ],
+      h("button", { class: "link", tip: "Copy as a ticket", onclick: () => copy(ticket(i), "Ticket copied") }, "Copy")),
+    extra,
+    h("div", { class: "meta" },
+      h("span", { tip: `Last seen ${ago(i.last_seen)}` }, `Found ${ago(i.first_seen)}`),
+      p.effort ? h("span", { tip: "Typical effort to close" }, `Takes ${p.effort}`) : null,
+      i.likelihood ? h("span", { tip: "Chance of attack in the next 30 days (EPSS)" }, `${Math.min(99, Math.max(1, Math.round(i.likelihood * 100)))}% attack chance`) : null,
+      i.cves.length ? h("span", { tip: i.cves.join(", ") }, i.cves[0], i.cves.length > 1 ? ` +${i.cves.length - 1}` : "") : null,
+      h("span", { tip: () => h("div", null, i.description || i.name) }, "Evidence")));
+}

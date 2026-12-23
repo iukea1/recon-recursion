@@ -1,5 +1,5 @@
 #!/bin/bash
-# End-to-end test: scans a throwaway lab twice, with a planted change in between.
+# End-to-end test: scans a throwaway lab twice, with a planted change in between, then closes the finding.
 # The lab network is internal, so nothing can leave this machine.
 # Usage: tests/lab.sh [directory to keep the results in]
 set -euo pipefail
@@ -13,7 +13,7 @@ read -r -a lab_args <<<"${LAB_ARGS:-}"
 export RECON_DATA="${1:-$work/data}" RECON_DOCKER_ARGS="--network $net"
 
 cleanup() {
-    docker rm -f "$net-www" "$net-dev" "$net-staging" >/dev/null 2>&1 || true
+    docker rm -f "$net-www" "$net-dev" "$net-staging" "$net-ui" >/dev/null 2>&1 || true
     docker network rm "$net" >/dev/null 2>&1 || true
     rm -rf "$work"
 }
@@ -64,4 +64,37 @@ expect "web report is written" test -s "$newest/web_report.html"
 expect "screenshots are taken" compgen -G "$newest/gowitness/screenshots/*"
 expect "no tools were installed at scan time" sh -c "! grep -q 'Installing module dependencies' '$newest/scan.log'"
 expect "results belong to the current user" test -O "$newest/output.json"
+
+echo "== closing the finding =="
+"$root/bbot.sh" issues lab --json </dev/null >"$work/issues.json"
+issue="$(python3 -c "
+import json, sys
+print(next(i['id'] for i in json.load(open(sys.argv[1])) if '.git' in i['place'] and i['status'] == 'open'))" "$work/issues.json")"
+answer() { # expected result; keeps the output for a failed run
+    "$root/bbot.sh" verify lab "$issue" </dev/null >"$work/verify.txt" 2>&1 || true
+    grep -q "$1" "$work/verify.txt" || { cat "$work/verify.txt"; return 1; }
+}
+expect "the open folder is still there" answer "Result: still-there"
+docker stop -t 1 "$net-staging" >/dev/null
+expect "a stopped server is no proof of a fix" answer "Result: unreachable"
+rm -r "$work/staging/.git"
+docker start "$net-staging" >/dev/null
+expect "the removed folder is proven fixed" answer "Result: gone"
+"$root/bbot.sh" issues lab --all --json </dev/null >"$work/issues.json"
+expect "the register remembers the fix" python3 -c "
+import json, sys
+sys.exit(next(i['status'] for i in json.load(open(sys.argv[1])) if i['id'] == sys.argv[2]) != 'fixed')" "$work/issues.json" "$issue"
+expect "the report is written" sh -c "cd '$work' && '$root/bbot.sh' report lab </dev/null && grep -q '</html>' lab-report.html"
+
+echo "== the page =="
+port=18808
+RECON_DOCKER_ARGS="--name $net-ui" RECON_UI_PORT=$port "$root/bbot.sh" ui </dev/null >"$work/ui.txt" 2>&1 &
+for _ in $(seq 60); do grep -q "token=" "$work/ui.txt" && break; sleep 0.5; done
+status() { curl -s -o /dev/null -w '%{http_code}' --noproxy '*' "$@"; }
+link="$(grep -o "http://[^ ]*token=[^ ]*" "$work/ui.txt")"
+expect "the link opens it" test "$(status -L -c "$work/jar" -b "$work/jar" "$link")" = 200
+expect "it shows the scans" sh -c "curl -s --noproxy '*' -b '$work/jar' http://127.0.0.1:$port/api/state/lab | grep -q staging.lab.test"
+mine() { test -z "$(find "$RECON_DATA" -name ".new-*" -prune -o ! -user "$(id -u)" -print)"; }
+expect "every file belongs to the current user" mine
+expect "nobody else gets in" test "$(status "http://127.0.0.1:$port/api/targets")" = 401
 echo "Lab passed."

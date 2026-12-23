@@ -7,9 +7,18 @@ How every part of this repo works and how the parts connect. For a first scan, r
 - [What happens during a scan](#what-happens-during-a-scan)
 - [Scope files](#scope-files)
 - [The gate](#the-gate)
+- [Limits and the emergency stop](#limits-and-the-emergency-stop)
 - [Profiles and add-ons](#profiles-and-add-ons)
 - [The container](#the-container)
 - [Results and comparison](#results-and-comparison)
+- [From finding to fixed](#from-finding-to-fixed)
+- [The score](#the-score)
+- [Checks of our own](#checks-of-our-own)
+- [Suggestions: looks and leftovers](#suggestions-looks-and-leftovers)
+- [Are we affected?](#are-we-affected)
+- [The page](#the-page)
+- [Report and exports](#report-and-exports)
+- [The demo company](#the-demo-company)
 - [API keys and secrets](#api-keys-and-secrets)
 - [Alerts and scheduling](#alerts-and-scheduling)
 - [BBOT Server](#bbot-server)
@@ -24,49 +33,72 @@ How every part of this repo works and how the parts connect. For a first scan, r
 
 [BBOT](https://www.blacklanternsecurity.com/bbot/Stable/) does the scanning. This repo adds what BBOT leaves to you:
 
-1. **Permission.** A scan can't start without a scope file that says who allowed it, until when, and how intrusive it may be.
-2. **Repeatability.** A pinned BBOT version and named profiles, so two scans can be compared.
-3. **Change.** Each scan is compared with the previous one.
+1. **Permission.** A scan can't start without a scope file that says who allowed it, until when, how intrusive it may be, and optionally at which hours and how fast.
+2. **Memory.** A pinned BBOT version and named profiles make scans comparable. A register remembers every issue, across all scans.
+3. **Closure.** Each issue gets a priority, the way it was found, steps to close it, and a check that proves the fix.
 
-It deliberately contains no scanning code, database or dashboard.
+It is a set of small Python modules and one local web page. There is no database, no service to host, and no dependency beyond what the BBOT image contains.
 
 ## Map of the repo
 
-| Path | Role | Used by |
-|---|---|---|
-| `bbot.sh` | Entry point. Starts the container; contains no scan logic | You, cron, systemd |
-| `.bbot-version` | The one place the BBOT version is set | `bbot.sh`, `Makefile`, `tests/lab.sh` |
-| `kit/__main__.py` | Command line: `scan`, `check`, `keys`, `diff` | `bbot.sh` |
-| `kit/scope.py` | Loads and validates scope files | gate, `check` |
-| `kit/gate.py` | Resolves BBOT's real settings and compares them with the scope | `scan`, `check`, `keys` |
-| `kit/diff.py` | Reads `output.json` and compares scans | `scan`, `diff`, notebook |
-| `kit/check.py` | Validates all presets and scope files | `check`, tests |
-| `kit/keys.py` | Reports which API keys are set | `keys`, tests |
-| `presets/*.yml` | Profiles: what a scan does | `scan` |
-| `presets/addons/*.yml` | Outputs added on top of a profile | `scan` |
-| `targets/*.yml` | Scope files; git-ignored except `example` and `lab` | `scan`, `check` |
-| `secrets.example.yml` | Template for keys and destinations | You copy it |
-| `custom_bbot/` | Keys and results; git-ignored, created on first run | container |
-| `server/compose.yml` | Optional BBOT Server | `--server` |
-| `examples/` | cron and systemd schedules | You copy them |
-| `notebooks/` | Loading results into pandas | You |
-| `tests/` | Unit tests, `lab.sh` end-to-end test, recorded lab scan | `make`, CI |
+| Path | Role |
+|---|---|
+| `bbot.sh` | Entry point. Starts the container; contains no logic |
+| `.bbot-version` | The one place the BBOT version is set |
+| `kit/__main__.py` | The command line |
+| **Permission** | |
+| `kit/scope.py`, `kit/limits.py` | What a scope file allows; hours, speed and the stop flags |
+| `kit/gate.py` | Compares BBOT's resolved settings with the scope |
+| **Scanning** | |
+| `kit/scanner.py` | Starts and watches BBOT, for scans and for rechecks |
+| `kit/checks.py` | Email, lookalike domains and certificates, which BBOT doesn't report |
+| `kit/health.py` | What a scan could not see, from BBOT's log |
+| `kit/alerts.py` | One Slack message with what is new |
+| **Understanding** | |
+| `kit/model.py` | Turns a scan folder into clean data, and hides secrets |
+| `kit/diff.py` | What changed between two scans |
+| `kit/register.py` | The permanent record of every issue |
+| `kit/score.py`, `kit/intel.py` | Priority from 0 to 100, and the public lists of exploited CVEs |
+| `kit/playbook.py`, `kit/playbooks.yml` | How to close each kind of finding |
+| `kit/visual.py`, `kit/jpeg.py`, `kit/retire.py` | Changed looks, and sites that could be shut down |
+| `kit/affected.py` | "Are we affected by this CVE or product?" |
+| **Showing** | |
+| `kit/view.py` | Everything about one target as plain data; feeds the next three |
+| `kit/web.py`, `kit/ui/` | The local page: server, and browser code without a framework |
+| `kit/report.py`, `kit/exports.py` | One-page report; CSV and JSON |
+| `kit/demo.py`, `kit/demo_story.yml`, `kit/demo_shots/` | The made-up company |
+| **Around it** | |
+| `presets/`, `presets/addons/` | Profiles, and outputs added to them |
+| `targets/` | Scope files; git-ignored except `example` and `lab` |
+| `custom_bbot/` | Keys, results and the register; git-ignored, created on first run |
+| `server/`, `examples/`, `notebooks/` | Optional BBOT Server, schedules, pandas |
+| `tests/` | Unit tests, `lab.sh` end-to-end test, recorded lab scan |
 
 ```mermaid
-flowchart TD
-    main["__main__.py<br/>command line"] --> scope["scope.py<br/>what is permitted"]
-    main --> gate["gate.py<br/>may this scan start?"]
-    main --> diff["diff.py<br/>what changed?"]
-    main --> check["check.py"]
-    main --> keys["keys.py"]
-    gate --> scope
-    check --> gate
-    check --> scope
-    keys --> gate
-    gate --> bbot[["BBOT's own preset parser"]]
+flowchart LR
+    subgraph Permission
+        scope[scope + limits] --> gate
+    end
+    gate --> scanner --> bbot[[BBOT]]
+    scanner --> checks
+    bbot --> folder[(scan folder)]
+    checks --> folder
+    folder --> model --> register[(register)]
+    health --> register
+    model --> diff
+    register --> view
+    diff --> view
+    score --> view
+    playbook --> view
+    more["visual, retire"] --> view
+    intel --> score
+    view --> web --> ui[kit/ui]
+    view --> report
+    view --> exports
+    scanner -. "verify one issue" .-> register
 ```
 
-`scope.py` and `diff.py` don't import BBOT, so their tests need no scanner.
+Two modules know BBOT's output format: `model.py`, and `diff.py` for the plain comparison. Everything else works with a `Snapshot`.
 
 ## What happens during a scan
 
@@ -93,19 +125,23 @@ sequenceDiagram
     end
 ```
 
-In detail, `cmd_scan` in `kit/__main__.py`:
+In detail, `scanner.run`:
 
 1. Loads the scope file and finds `presets/<profile>.yml`.
 2. Names the scan `<target>.<profile>.<YYYYMMDD-HHMMSS>` (UTC). Comparisons depend on this format.
-3. Writes the part of the scope BBOT understands to a temporary preset.
+3. Writes the part of the scope BBOT understands, including speed limits, to a temporary preset.
 4. Builds one argument list: profile, `reports` add-on, optional add-ons, scope preset, your extra options.
 5. Passes that list through the gate, then to BBOT unchanged.
-6. Reads `output.json` to see if the scan really finished. BBOT can exit with 0 after a failed start, so its exit code alone isn't trusted.
-7. Compares with the previous finished scan of the same target and profile.
+6. Looks at the stop flags, the allowed hours and the expiry date twice a second, and ends BBOT when one of them says no.
+7. Reads `output.json` to see if the scan really finished. BBOT can exit with 0 after a failed start, so its exit code alone isn't trusted.
+8. Runs the [checks of our own](#checks-of-our-own), writes `kit.json`, and updates the register.
+9. Compares with the previous finished scan of the same profile, refreshes the exploit lists if they are a day old, and sends the alert if you asked for one.
+
+`scanner.verify` takes the same route for a single issue; see [From finding to fixed](#from-finding-to-fixed).
 
 Exit codes: 0 success, 1 refused or failed, 2 wrong usage, 130 stopped with Ctrl+C.
 
-At a terminal, the kit asks you to press Enter before BBOT starts. Without one, as in cron, or with `-- -y`, it starts straight away. BBOT itself runs detached from the keyboard, because its own prompt can stay invisible and look like a hang. Ctrl+C still stops a scan.
+At a terminal, the kit asks you to press Enter before BBOT starts. Without one, as in cron, with `-- -y`, or from the page, it starts straight away. BBOT itself runs detached from the keyboard, because its own prompt can stay invisible and look like a hang. Ctrl+C still stops a scan.
 
 ## Scope files
 
@@ -119,12 +155,16 @@ One file per engagement: `targets/<name>.yml`. Names use lower-case letters, dig
 | `authorization.reference` | no | Contract, ticket or bounty program |
 | `targets` | yes | Domains, IP addresses or CIDR ranges. A domain includes its subdomains |
 | `blacklist` | no | Never touched, even when discovered |
+| `limits` | no | Hours, days, time zone and speed; see [Limits](#limits-and-the-emergency-stop) |
+| `kind` | no | `supplier` for a company you depend on but don't own. Default: `owned` |
 | `strict_scope` | no | `true` limits the scan to the exact names listed |
 | `description` | no | For you |
 
 Unknown keys are errors, so a typo such as `blacklst` can't silently drop an exclusion. Networks wider than /16 (IPv4) or /48 (IPv6) are refused, as are wildcards, URLs and bare names such as `com`.
 
-BBOT rejects unknown preset keys, so `authorization` never reaches it. `Scope.as_preset()` passes on only targets, blacklist and strictness, which BBOT enforces during the scan.
+BBOT rejects unknown preset keys, so `authorization` never reaches it. `Scope.as_preset()` passes on only targets, blacklist, strictness and speed, which BBOT enforces during the scan.
+
+**Suppliers.** With `kind: supplier`, only passive scans are possible: public sources and DNS. `max_intensity` must be `passive`, and "check if fixed" is refused, because the systems aren't yours to probe. Name the person who approved watching them.
 
 ## The gate
 
@@ -132,7 +172,7 @@ BBOT rejects unknown preset keys, so `authorization` never reaches it. `Scope.as
 
 A scan is refused if:
 
-- the authorization has expired
+- the authorization has expired, scans are stopped, or it is outside the allowed hours
 - the targets differ from the scope file, or there are extra seeds
 - a blacklist entry from the scope file is missing
 - `scope.search_distance` is above 0
@@ -140,31 +180,68 @@ A scan is refused if:
 - its intensity is above `max_intensity`
 - invasive modules (nuclei) are enabled and nobody is at the terminal
 - the scan name was changed
+- the target is a supplier and the scan is more than passive
+- a speed limit is set and the scan goes faster, or uses a module whose speed can't be limited
 
-![Three refused scans](docs/images/refusals.png)
+A **recheck** of one issue has its own rules, `gate.authorize_recheck()`: the host must be inside the scope and off the blacklist, the scan may start only at that one place, and strict scope stays on. The rules above apply as well.
+
+From the page, "somebody is present" means that a person typed the target's name. The server then rates the profile again, so editing a preset can't get around it.
+
+```console
+$ ./bbot.sh scan example
+error: authorization for 'example' expired on 2020-01-01. Renew it before scanning.
+
+$ ./bbot.sh scan lab full
+error: this scan is 'full' intensity but 'lab' only allows 'standard' (because of: dnsbrute, nuclei, portscan, ...)
+
+$ ./bbot.sh scan lab lab -- -t other.test
+error: the scan's targets differ from the scope file. Edit the scope file instead of passing targets.
+```
 
 **Intensity** comes from BBOT's module flags: any `loud` or `invasive` module makes a scan `full`; otherwise any `active` module makes it `standard`; otherwise it is `passive`.
+
+## Limits and the emergency stop
+
+```yaml
+limits:
+  hours: "22:00-06:00"        # belongs to the day it starts on
+  days: [mon, tue, wed, thu]
+  timezone: Europe/Berlin
+  max_requests_per_second: 20
+```
+
+Limits are part of the permission, so the gate checks them, and a scan still running when the window closes is ended. The speed applies to each tool that BBOT uses, not to all of them together. Chrome has no speed setting and opens one page at a time instead.
+
+`./bbot.sh stop [target]` ends running scans and refuses new ones until `./bbot.sh resume [target]`. Without a name it covers every target. The flags are plain files in the state folder, so it works from a second terminal, from the page, and for scans started by cron. A scan notices within a second; BBOT then gets 15 seconds to clean up.
 
 ## Profiles and add-ons
 
 | Profile | Built from | Modules in 3.1.1 |
 |---|---|---|
 | `passive` | `subdomain-enum`, passive modules only, minus loud | 38 |
-| `standard` | `subdomain-enum`, `web`, `web-screenshots`, minus loud and invasive | 58 |
-| `full` | `standard`'s presets without the filter, plus `nuclei` and `portscan` | 65 |
+| `standard` | `subdomain-enum`, `web`, `web-screenshots`, minus loud and invasive, plus `retirejs` | 59 |
+| `full` | `standard`'s presets without the filter, plus `nuclei`, `portscan` and `trufflehog` | 67 |
 | `lab` | `http`, `git`, `gowitness`; works offline | 4 |
 | `subdomain-web-nuclei` | Original preset, repaired for BBOT 3 | 63 |
 | `subdomain-screenshot-portscan` | Original preset | 50 |
 
 `check` verifies that `passive`, `standard` and `full` still have the intensity they are named after. If a BBOT release re-flags a module, the check fails instead of the profile quietly getting louder.
 
-![Output of bbot.sh check](docs/images/check.png)
+```console
+$ ./bbot.sh check
+Presets
+  ok   full                             67 modules, full intensity (27 active, 7 loud, 2 invasive)
+  ok   passive                          38 modules, passive intensity (0 active, 0 loud, 0 invasive)
+  ok   standard                         59 modules, standard intensity (21 active, 0 loud, 0 invasive)
+  ...
+```
 
 | Add-on | When | Effect |
 |---|---|---|
 | `addons/reports` | always | Subdomain list, asset spreadsheet, web report, SQLite |
-| `addons/alerts` | `--alerts` | Slack message per finding, medium severity and up |
 | `addons/server` | `--server` | Every event to BBOT Server |
+
+`trufflehog` runs with `verify: false`: it never tries a secret it finds.
 
 ## The container
 
@@ -174,6 +251,7 @@ A scan is refused if:
 |---|---|---|
 | `custom_bbot/.bbot/scans` | `/root/.bbot/scans` | results |
 | `custom_bbot/.config` | `/root/.config/bbot` | keys and settings |
+| `custom_bbot/state` | `/root/.recon` | register, exploit lists, stop flags |
 | `kit`, `presets`, `targets` | `/recon/...` | read-only |
 
 Two details matter, because getting either wrong makes BBOT reinstall its tools:
@@ -189,6 +267,8 @@ BBOT runs as root in the container. The kit then gives the files to the user who
 | `PYTHON` | Python to use with the local engine |
 | `RECON_IMAGE` | Use a different image |
 | `RECON_DATA` | Use a different folder than `custom_bbot/` |
+| `RECON_UI_PORT` | Port of the page, 8808 by default |
+| `RECON_STATE` | Where the local engine keeps the register |
 | `RECON_DOCKER_ARGS` | Extra `docker run` options, split on spaces |
 
 ## Results and comparison
@@ -204,6 +284,7 @@ Each scan folder contains:
 | `web_report.html` | Web findings, with how each page was discovered |
 | `output.sqlite`, `output.csv`, `output.txt` | The same events in other formats |
 | `gowitness/screenshots/` | Page screenshots (`standard` and up) |
+| `kit.json` | What our own checks found, and which modules ran |
 | `preset.yml`, `scan.log`, `debug.log` | What ran, and what happened |
 
 ![A BBOT web report from the test lab](docs/images/web-report.png)
@@ -217,6 +298,116 @@ Each scan folder contains:
 
 Scans are kept until you delete them. BBOT's own cleanup only removes scans with its random `word_word` names.
 
+## From finding to fixed
+
+`custom_bbot/state/<target>/register.json` remembers every issue ever found. An issue is the same one if the module, the place and the kind of problem match, whatever the wording. Scans don't overwrite what a person decided, with one exception: an accepted risk opens again when it becomes more severe.
+
+```mermaid
+stateDiagram-v2
+    [*] --> open: a scan finds it
+    open --> fixed: probed again, and gone
+    open --> unseen: not reached
+    unseen --> open: seen again
+    unseen --> fixed: probed again, and gone
+    fixed --> open: it came back
+    open --> accepted: a person, until a date
+    accepted --> open: the date passes, or it gets worse
+```
+
+**A missing finding is not a fix.** An issue becomes `fixed` only if the module that found it ran again, without errors, and reached the same place. If the server was down, blocked the scanner or the module crashed, it is `unseen`. If the profile doesn't look for it at all, nothing changes.
+
+**Check if fixed** (`./bbot.sh verify <target> <id>`) looks at that one place again and answers:
+
+| Answer | Meaning |
+|---|---|
+| `gone` | The place answered and the problem is not there. The issue is fixed |
+| `still-there` | Found again |
+| `unreachable` | Nothing answered. It may have been shut down, but a person has to say so |
+| `inconclusive` | The check could not decide, for example because a firewall refused it |
+
+It uses only the modules needed for that issue. If one of them is invasive (nuclei), a person has to type the target's name.
+
+**Blind spots.** `health.py` reads BBOT's log for sources and modules that failed, and says in plain words what may be missing. A broken source looks exactly like a source that found nothing, so without this an outage would read as good news.
+
+## The score
+
+`score.py` gives each issue 0 to 100 points and lists every point with its reason; the page shows them when you hover over the number. Severity sets the base, from 4 for informational to 70 for critical. Points are added for exploitation in practice, the likelihood of an attack, leaked secrets and source code, takeovers, open databases and exposed login or admin pages. Unconfirmed findings keep 60%.
+
+`./bbot.sh intel` downloads two public lists: [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (vulnerabilities that attackers use) and [EPSS](https://www.first.org/epss/) (the chance of an attack in the next 30 days). Scans and the page refresh them once a day. The lists are always fetched whole, so nobody outside learns which CVEs you look up. Without them the score still works, with less to go on.
+
+| Score | Level |
+|---|---|
+| 80 and up | Urgent. Confirmed bugs that attackers use start at 82 |
+| 60 to 79 | High |
+| 35 to 59 | Medium |
+| below 35 | Low |
+
+## Checks of our own
+
+| Check | Finds | Contacts |
+|---|---|---|
+| `email` | Missing or weak SPF and DMARC, so that others can send mail in your name | DNS only |
+| `lookalike` | Registered domains that look like yours, such as `examp1e.com` | DNS only |
+| `certificate` | Expired, soon expiring or wrong certificates | Your servers, in `standard` and `full` |
+
+Each check has 150 seconds. Anything without a clear answer is reported as failed, never as "no problem", and can't close an issue.
+
+Together with BBOT's modules, the kit covers leaked secrets (`trufflehog`, `badsecrets`), outdated JavaScript libraries (`retirejs`) and exposed `.git` folders (`git`).
+
+`playbooks.yml` holds the texts for closing a finding. Each entry has a pattern, a title that says what to do, the risk in one sentence, steps, the team it usually belongs to, and the usual effort. The first match wins, and the last entry matches everything.
+
+## Suggestions: looks and leftovers
+
+**Changed looks.** `visual.py` reduces each screenshot to the brightness and contrast of a 32×32 grid and compares it with the scan before, together with title and status. It reports three things: possibly defaced, a new login page, or clearly different. Clocks, banners and cookie notices stay below the threshold. BBOT's image has no imaging library, so `jpeg.py` reads the coarse part of a JPEG in plain Python.
+
+**Could be shut down.** `retire.py` suggests names and sites that seem unused: parked, pointing nowhere, showing a default page, broken, or abandoned. Each suggestion needs evidence that lasted over several scans or weeks. Your main names and anything that looks like an API or a mail service are left out.
+
+## Are we affected?
+
+Search for a CVE or a product in the page, or run `./bbot.sh affected mycorp CVE-2024-3400`. The answer comes from saved scans; nothing is contacted. *Likely* means a scan saw it. *Worth checking* means that it fits, but the version is unknown or only the product matches. No match is not proof of safety: a scan sees only what is visible from outside.
+
+## The page
+
+`./bbot.sh ui` prints a link to a page that only this computer can open.
+
+| View | Shows |
+|---|---|
+| Exposure | The map and the "Fix first" list. Each band on the map is one discovery step away from your domain; diamonds are issues |
+| Assets | Every host with screenshot, software and issues |
+| Changes | Before and after pictures, and what appeared or vanished |
+| Report | The trend, key figures and downloads |
+
+Every profile can be started from here. `full`, and any other profile that is as loud, needs the target's name typed in. Press `/` to search.
+
+**How it is protected.** The page can start scans, so other websites and programs must not be able to use it:
+
+- The server listens on 127.0.0.1 only. In Docker, the port is published on 127.0.0.1 only.
+- The link contains a random token, which is exchanged for a cookie that other sites can't send.
+- Every change also needs a random key. It reaches the page only through the part of the link after `#`, which browsers never send anywhere.
+- Requests with a foreign `Host` or `Origin` are refused. That stops DNS rebinding.
+- Text from scans is never treated as HTML. There is no `innerHTML`, and a strict Content-Security-Policy backs that up.
+
+**The API** is what the page uses, and may change between versions:
+
+| Request | Does |
+|---|---|
+| `GET /api/targets`, `/api/state/<target>`, `/api/affected/<target>?q=` | Read |
+| `GET /api/events` | Live updates as server-sent events |
+| `GET /export/<target>/<file>`, `/shot/<target>/<scan>/<file>` | Downloads and screenshots |
+| `POST /api/scan/<target>`, `/api/verify/<target>/<id>` | Start a job; one at a time |
+| `POST /api/issue/<target>/<id>` | `accept`, `reopen`, `assign`, `note`, `close` |
+| `POST /api/stop`, `/api/resume` | Emergency stop |
+
+**The browser code** in `kit/ui/` is plain JavaScript modules and one stylesheet, with no build step: `app.js` (navigation and state), `map.js` (the canvas), `issue.js` (an issue card), `views.js` (assets, changes, report), `scan.js` (starting and watching), `ui.js` (small helpers). The look follows nautical charts: flat depth tints, ruled lines, and magenta for routes and notes. Colors are variables at the top of `style.css`, one set per theme.
+
+## Report and exports
+
+`./bbot.sh report mycorp` writes a single HTML file without scripts, which prints on one page. The page offers the same report, plus `issues.csv`, `assets.csv` and `issues.json`. Cells that a spreadsheet would run as a formula are made harmless.
+
+## The demo company
+
+`./bbot.sh demo` shows Northwind Robotics, a made-up company with several months of history. `demo.py` writes real scan folders from `demo_story.yml` into a temporary folder, and the normal modules read them. Scans and checks are simulated. Nothing is contacted, and everything is deleted when you quit.
+
 ## API keys and secrets
 
 Copy `secrets.example.yml` to `custom_bbot/.config/secrets.yml`. It lists all 22 modules in the `full` profile that accept a key; a test keeps that list in step with the pinned BBOT. `./bbot.sh keys` prints `set`, `missing` or `placeholder` for each, never the value.
@@ -225,7 +416,7 @@ Git ignores `custom_bbot/`, `secrets.yml`, `.env` and your scope files.
 
 ## Alerts and scheduling
 
-For Slack, set `modules.slack.webhook_url` in `secrets.yml` and add `--alerts`. BBOT alerts on every finding of every scan, not only on new ones; use `changes.md` for what is new. Discord and Teams work the same way: copy `addons/alerts.yml` and change the module name.
+For Slack, set `modules.slack.webhook_url` in `secrets.yml` and add `--alerts`. After the scan, the kit sends one message with the issues that are new or came back, medium severity and up. If there are none, it sends nothing. The kit does this itself, because BBOT's own Slack module would post leaked secrets in full.
 
 Copy a schedule from `examples/` and adjust the path and target name. Schedule `passive` or `standard`. The gate refuses nuclei without a person present.
 
@@ -272,7 +463,7 @@ Then scan with `--server`, and query with BBOT's `bbctl` or the API documented a
 
 `tests/lab.sh` starts web servers on an internal Docker network with no route out, scans them, plants a "forgotten" staging server with an exposed `.git` folder, scans again, and checks that exactly that is reported.
 
-![The lab test passing nine checks](docs/images/lab-test.png)
+Then it closes the finding: a recheck says it is still there, a stopped server does not count as fixed, and after the folder is removed it is proven fixed. Last, it writes the report and opens the page with and without the link.
 
 `.github/workflows/check.yml` runs both on every pull request. Every Monday it also runs `make verify` against the **newest** BBOT. A failure there means the next upgrade needs work; the pinned version is unaffected.
 
@@ -286,6 +477,12 @@ Then scan with `--server`, and query with BBOT's `bbctl` or the API documented a
 
 **Add a gate rule.** Add it to `authorize()` and add the refused case to `tests/test_gate.py`.
 
+**Add advice for a finding.** Add an entry to `kit/playbooks.yml` above the last one. `tests/test_playbook.py` checks its form.
+
+**Add a check of our own.** Write an async function in `kit/checks.py`, add it to `CHECKS`, and give `health.BLIND` the sentence for when it fails. Return places without an answer as failed.
+
+**Show something new in the page.** Add it to `view.build()` first, then to `kit/ui/`. Build elements with `h()`, never from HTML strings. Try it with `./bbot.sh demo`, in both themes and on a narrow window.
+
 **Compare something new.** Add the event type in `diff.load()`, a field on `Results`, and its name in `KINDS`.
 
 ## Troubleshooting
@@ -297,6 +494,10 @@ Then scan with `--server`, and query with BBOT's `bbctl` or the API documented a
 | `this scan is 'full' intensity but ...` | Use a quieter profile, or raise `max_intensity` if your permission covers it |
 | `invasive modules ... need a person` | Run it at a terminal, not from a schedule or a pipe |
 | `-p was given more than once` | Presets can't be added after `--`; make a profile that includes both |
+| `outside the scan window` | See `limits` in the scope file |
+| `scans are stopped` | Someone pulled the emergency stop. `./bbot.sh resume` |
+| `Open the link that ./bbot.sh ui printed` | The page was opened without its link, or the server was restarted |
+| `This page is from an earlier start` | The server was restarted. Open the new link |
 | `scan ... did not finish` | See `scan.log` in the scan folder. A module that needs the internet may have failed to start |
 | `network recon-server not found` | Start BBOT Server before using `--server` |
 
@@ -310,5 +511,11 @@ Then scan with `--server`, and query with BBOT's `bbctl` or the API documented a
 ## Known limits
 
 - The gate prevents mistakes; it is not a security boundary. Anyone who can edit the scope file or run BBOT directly can go around it.
-- It checks module flags and scope settings, not every BBOT option. For example, `-c` can still raise request rates.
+- It checks module flags, scope and speed settings, not every BBOT option.
+- Extra options such as `-- -om slack` use BBOT's own outputs, which the kit doesn't mask.
+- The kit hides secrets in the page, the terminal, exports and alerts. BBOT's own files in the scan folder still contain them in full, so protect `custom_bbot/`.
+- The page has no user accounts. It is for one person on one computer.
+- Matching a CVE to a product works for CVEs on the KEV list. For others, only what a scan reported can be matched.
+- A site that stops accepting connections isn't suggested for shutdown until its name stops resolving.
+- `retirejs` needs `raw.githubusercontent.com`. If it is unreachable, BBOT ends the `standard` or `full` scan.
 - Slack delivery and scans over the public internet have not been tested as part of this repo. The lab covers the rest offline.

@@ -1,8 +1,10 @@
 # Copy to targets/<name>.yml. Everything in targets/ except this file and lab.yml is git-ignored.
 description: Example engagement
 
+# kind: supplier # a company you depend on: only passive scans, no rechecks. Default: owned
+
 authorization:
-  granted_by: Jane Doe, Head of IT, Example Corp # who gave written permission
+  granted_by: Jane Doe, Head of IT, Example Corp # who gave written permission; for a supplier, who approved watching it
   reference: Statement of work 2026-14 # optional: contract, ticket or bounty program
   expires: 2020-01-01 # deliberately in the past, so the example can't be scanned
   max_intensity: standard # passive, standard or full
@@ -13,5 +15,12 @@ targets: # domains (subdomains included), IP addresses or CIDR ranges
 blacklist: # never touched, even when discovered
   - legacy.example.com
   - 203.0.113.0/24
+
+# Scan only at these times and at this speed. Each line is optional. When the window closes, a running scan is ended.
+# limits:
+#   hours: "22:00-06:00" # belongs to the day it starts on
+#   days: [mon, tue, wed, thu]
+#   timezone: Europe/Berlin # default: UTC
+#   max_requests_per_second: 20 # for each tool that BBOT uses
 
 # strict_scope: true # scan only the exact names above, not their subdomains
