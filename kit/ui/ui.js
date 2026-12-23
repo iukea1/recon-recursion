@@ -1,6 +1,8 @@
 // Small building blocks. Scan data is untrusted, so text only ever enters the page as text
 // nodes or through setAttribute on known attributes; there is no HTML string anywhere.
 
+import { SPRING, arrive, calm, land, leave, move, origin } from "./motion.js";
+
 const SVG = "http://www.w3.org/2000/svg";
 
 export function h(tag, props, ...children) {
@@ -103,29 +105,36 @@ document.addEventListener("scroll", hideTip, true);
 export function toast(text, kind = "") {
   const el = h("div", { class: `toast ${kind}` }, text);
   document.getElementById("toasts").append(el);
-  setTimeout(() => el.classList.add("out"), kind === "bad" ? 6500 : 3800);
-  setTimeout(() => el.remove(), kind === "bad" ? 6900 : 4200);
+  move(el, [{ opacity: 0, translate: "0 26px", scale: 0.94 }, { opacity: 1, offset: 0.3 }, { opacity: 1, translate: "0 0", scale: 1 }], 460, SPRING);
+  setTimeout(async () => {
+    await move(el, [{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "0 34px" }], 220, "ease-in", { fill: "forwards" });
+    el.remove();
+  }, kind === "bad" ? 6500 : 3800);
 }
 
 // ---- dialogs: one at a time, native <dialog> gives focus trapping and Escape ----
+// They open out of what was pressed and drop back into it.
 
 export function dialog(cls, content, { onclose } = {}) {
-  const el = h("dialog", { class: cls });
+  const el = h("dialog", { class: cls }), from = origin(), side = cls === "side";
+  let closing;
   el.append(content);
-  const close = () => {
-    if (el.dataset.closing) return;
-    el.dataset.closing = "1";
-    setTimeout(() => { el.close(); el.remove(); onclose?.(); }, calm() ? 0 : 160);
-  };
+  const close = () => (closing ||= (async () => {
+    el.dataset.closing = "";
+    await leave(el, from, side);
+    el.close();
+    el.remove();
+    land(from);
+    onclose?.();
+  })());
   el.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
   el.addEventListener("pointerdown", (e) => e.target === el && close());
   document.getElementById("layer").append(el);
   el.showModal();
+  arrive(el, from, side);
   el.dismiss = close;
   return el;
 }
-
-export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ---- words and numbers ----
 
@@ -154,7 +163,7 @@ export function scoreMark(score, reasons) {
 const shown = new Map();
 export function counter(key, value) {
   const el = h("span", { class: "num" }, value);
-  const from = shown.has(key) ? shown.get(key) : 0;
+  const known = shown.has(key), from = known ? shown.get(key) : 0;
   shown.set(key, value);
   if (calm() || from === value || typeof value !== "number") return el;
   const start = performance.now();
@@ -162,16 +171,26 @@ export function counter(key, value) {
     const t = Math.min(1, (now - start) / 700);
     el.textContent = Math.round(from + (value - from) * (1 - (1 - t) ** 3));
     if (t < 1 && (el.isConnected || t < 0.1)) requestAnimationFrame(tick);
-    else el.textContent = value;
+    else {
+      el.textContent = value;
+      if (known) land(el, 4);
+    }
   };
   requestAnimationFrame(tick);
   return el;
 }
 
-export async function copy(text, done = "Copied") {
+// The answer appears on the button itself, where the eyes already are.
+export async function copy(text, button) {
   try {
     await navigator.clipboard.writeText(text);
-    toast(done, "good");
+    const label = button.dataset.label ||= button.textContent;
+    button.style.setProperty("min-width", `${button.offsetWidth}px`);
+    button.textContent = "Copied";
+    button.classList.add("good");
+    land(button, 2);
+    clearTimeout(button.timer);
+    button.timer = setTimeout(() => { button.textContent = label; button.classList.remove("good"); }, 1600);
   } catch {
     toast("The browser blocked copying", "bad");
   }
