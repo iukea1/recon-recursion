@@ -46,6 +46,7 @@ Each feature has its own page, with how to use it and how it decides:
 - [Cloud match](docs/cloud-match.md)
 - [Your own rules](docs/exposure-rules.md)
 - [Reports and exports](docs/reports.md)
+- [Ask your results](docs/analyst.md)
 - [Audit evidence](docs/audit-evidence.md)
 - [Alerts, feeds and schedules](docs/alerts.md)
 - [GitHub Action](docs/github-action.md)
@@ -86,6 +87,7 @@ Each feature has its own page, with how to use it and how it decides:
 | `kit/kinds.py`, `kit/kinds.yml` | What sort of problem an issue is, which ones are worse together, and the audit controls they touch |
 | `kit/owners.py` | Which team closes what |
 | `kit/tickets.py` | Tickets in Jira, ServiceNow and GitHub |
+| `kit/analyst.py` | Answers questions with a model on this computer, and checks the answers against the register |
 | `action.yml` | The GitHub Action. It only calls `bbot.sh` |
 | `kit/report.py`, `kit/exports.py` | Printable report; CSV, JSON, audit evidence and SARIF for GitHub |
 | `kit/demo.py`, `kit/demo_story.yml`, `kit/demo_shots/` | The made-up company |
@@ -305,6 +307,7 @@ Every profile can be started from here. `full`, and any other profile that is as
 | `POST /api/asset/<target>` | `hosts` with `mine` (`yes`, `no` or empty), `tags` or `forget` |
 | `POST /api/company/<target>` | `enter`, `remove` or `import` companies |
 | `POST /api/owner/<target>` | `what` (host, pattern or tag) and `owner`; an empty owner removes the rule |
+| `POST /api/ask/<target>` | `question`, optional `issue` and `earlier` questions with answers. Answers in JSON lines while the model writes; one question at a time |
 | `POST /api/ticket/<target>/<id>` | Open a ticket, or update the one there is |
 | `POST /api/domain/<target>` | Set a suggested domain aside, or restore it |
 | `POST /api/stop`, `/api/resume` | Emergency stop |
@@ -419,5 +422,6 @@ It also breaks an exposure rule, and proves it kept again. Then it closes the fi
 - `retirejs` needs `raw.githubusercontent.com`. If it is unreachable, BBOT ends the `standard` or `full` scan.
 - The cloud commands follow the providers' documentation and were tested with sample output, not with real accounts. An account you never export can't be noticed; its systems show as "not in the accounts you exported".
 - Tickets were tested with stand-ins for Jira, ServiceNow and GitHub, and CI runs the GitHub Action only as a dry run. The cache and the upload to the Security tab have not been tried on a real repository.
+- The analyst was tested with Ollama and small models on Linux, without a graphics card, in and outside the container. Mac and Windows were not tried. Its checks catch false "fixed" claims and made-up names, not every wrong sentence.
 - Attack paths come from six simple patterns. They miss most of what a skilled attacker would combine.
 - Slack, Splunk and Elastic delivery and scans over the public internet have not been tested as part of this repo. The lab covers the rest offline.

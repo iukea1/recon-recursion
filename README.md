@@ -47,7 +47,7 @@ Click a picture for details.
 |---|---|
 | [![Changes between scans](docs/images/ui-changes.png)](docs/changes.md)<br>**[Changes between scans](docs/changes.md)**<br>What appeared, vanished or looks different | [![Reports and exports](docs/images/ui-report.png)](docs/reports.md)<br>**[Reports and exports](docs/reports.md)**<br>One page for management, and CSV or JSON for the rest |
 | [![Audit evidence](docs/images/ui-audit.png)](docs/audit-evidence.md)<br>**[Audit evidence](docs/audit-evidence.md)**<br>What you found and closed, for PCI DSS, ISO 27001 and SOC 2 | [![Scan safely](docs/images/ui-scan.png)](docs/scanning.md)<br>**[Scan safely](docs/scanning.md)**<br>Permission, hours, speed and an emergency stop |
-| **[Alerts, feeds and schedules](docs/alerts.md)**<br>Slack, Splunk, Elastic and cron<br><br>**[API keys](docs/api-keys.md)**<br>Find more with keys for public sources<br><br>**[GitHub Action](docs/github-action.md)**<br>Scan every night, with results in the Security tab | |
+| **[Alerts, feeds and schedules](docs/alerts.md)**<br>Slack, Splunk, Elastic and cron<br><br>**[API keys](docs/api-keys.md)**<br>Find more with keys for public sources<br><br>**[GitHub Action](docs/github-action.md)**<br>Scan every night, with results in the Security tab || [![Ask your results](docs/images/ui-ask.png)](docs/analyst.md)<br>**[Ask your results](docs/analyst.md)**<br>A model on your own computer answers |
 
 It also works in dark mode and [on a phone-sized screen](docs/images/ui-phone.png).
 
@@ -115,6 +115,7 @@ Everything also works without the app.
 | `./bbot.sh ui` | Open the app |
 | `./bbot.sh scan mycorp standard` | Scan. Add `--dry-run` to only check whether it's allowed |
 | `./bbot.sh issues mycorp` | [List what to fix](docs/exposure-map.md), most urgent first |
+| `./bbot.sh ask mycorp "What changed?"` | [Ask a model on your computer](docs/analyst.md) about the results |
 | `./bbot.sh verify mycorp <issue>` | [Check whether one issue is fixed](docs/fix-and-prove.md) |
 | `./bbot.sh affected mycorp CVE-2021-41773` | [Search saved scans](docs/affected.md) for a CVE or product |
 | `./bbot.sh family mycorp "My Company"` | [List the companies](docs/companies.md) yours owns, and domains that may be yours |

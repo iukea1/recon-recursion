@@ -577,3 +577,23 @@ def test_a_ticket_needs_a_ticket_system(client, monkeypatch, tmp_path):
     issue = data(client.get("/api/state/corp"))["issues"][0]
     reply = client.post(f"/api/ticket/corp/{issue['id']}")
     assert reply.status == 400 and "tickets.example.yml" in data(reply)["error"]
+
+
+def test_an_answer_arrives_line_by_line(demo, monkeypatch, tmp_path):
+    monkeypatch.setattr("kit.analyst._settings_file", lambda: tmp_path / "none.yml")
+    reply = demo.post("/api/ask/corp", {"question": "What should I fix first, and why?"})
+    about, *pieces, last = map(json.loads, reply.body.decode().splitlines())
+    assert reply.status == 200 and about["refs"]["E1"] and "[E1]" in "".join(p["text"] for p in pieces)
+    assert last == {"done": True, "doubts": []}
+    assert demo.post("/api/ask/corp", {"question": "x" * 501}).status == 400
+    assert demo.post("/api/ask/corp", {"question": "x", "earlier": [["a"]]}).status == 400
+    assert demo.post("/api/ask/corp", {"question": "x"}, X_Recon="wrong").status == 403
+
+
+def test_one_question_at_a_time(client, monkeypatch, tmp_path):
+    monkeypatch.setattr("kit.analyst._settings_file", lambda: tmp_path / "none.yml")
+    reply = client.post("/api/ask/corp", {"question": "x"})
+    assert reply.status == 400 and "analyst.example.yml" in data(reply)["error"]
+    with client.server.asking:
+        assert client.post("/api/ask/corp", {"question": "x"}).status == 409
+    assert client.post("/api/ask/corp", {"question": "x"}).status == 400  # free again

@@ -6,6 +6,7 @@ header (DNS rebinding) and a random key in a header of every POST. Browsers send
 every port of this machine, so the cookie is neither the token nor enough to change anything.
 """
 
+import contextlib
 import ctypes
 import datetime as dt
 import hmac
@@ -30,8 +31,8 @@ import yaml
 
 import kit
 
-from . import KitError, affected, assets, exports, family, gate, intel, limits, model, owners, register, report, scanner
-from . import scope, tickets, view
+from . import KitError, affected, analyst, assets, exports, family, gate, intel, limits, model, owners, register, report
+from . import scanner, scope, tickets, view
 
 PORT = 8808
 UI = Path(__file__).with_name("ui")
@@ -319,6 +320,7 @@ class Server(ThreadingHTTPServer):
         self.jobs = Jobs(self.events, demo, pace)
         self._profiles = None, []
         self._rating = threading.Lock()
+        self.asking = threading.Lock()  # one question at a time: a model needs the whole computer
         self._free = threading.BoundedSemaphore(MAX_CONNECTIONS)
 
     @property
@@ -492,6 +494,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self._owner(self._target(target), body))
             case ["api", "ticket", target, issue_id]:
                 self._json(self._ticket(self._target(target), self._issue_id(issue_id)))
+            case ["api", "ask", target]:
+                self._ask(self._target(target), body)
             case ["api", "company", target]:
                 self._json(self._company(self._target(target), body))
             case ["api", "stop" | "resume" as action]:
@@ -641,6 +645,38 @@ class Handler(BaseHTTPRequestHandler):
         else:
             tickets.open_ticket(target, issue, demo)
         return next(i["ticket"] for i in self._changed(target)["issues"] if i["id"] == issue_id)
+
+    def _ask(self, target, body):
+        """Send the answer line by line as JSON, while the model writes it. A closed page stops the model."""
+        question, issue, earlier = body.get("question"), body.get("issue"), body.get("earlier") or []
+        if not isinstance(question, str) or len(question) > analyst.LONGEST:
+            raise Refusal(400, f"ask in at most {analyst.LONGEST} characters")
+        if issue is not None and not isinstance(issue, str):
+            raise Refusal(400, "no such issue")
+        turns = earlier if isinstance(earlier, list) else [None]
+        if len(turns) > 20 or not all(isinstance(t, list) and len(t) == 2 and all(isinstance(x, str) for x in t) for t in turns):
+            raise Refusal(400, "send earlier questions with their answers")
+        if not self.server.asking.acquire(blocking=False):
+            raise Refusal(409, "The model is still busy with another question.")
+        try:
+            state = view.build(target, self.server.demo)
+            about, pieces = analyst.ask(state, question, issue, turns, self.server.demo)
+            self.close_connection = True
+            self.send_response(200)
+            self._send_headers({"Content-Type": "application/x-ndjson", "Connection": "close"})
+            answer = ""
+            with contextlib.closing(pieces):
+                self._write(json.dumps(about).encode() + b"\n")
+                try:
+                    for piece in pieces:
+                        answer += piece
+                        self._write(json.dumps({"text": piece}).encode() + b"\n")
+                    last = {"done": True, "doubts": analyst.doubts(state, question, answer)}
+                except KitError as e:
+                    last = {"error": str(e)}
+                self._write(json.dumps(last).encode() + b"\n")
+        finally:
+            self.server.asking.release()
 
     def _changed(self, target):
         scanner._give_back(model.STATE)

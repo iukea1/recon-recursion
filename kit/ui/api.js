@@ -15,5 +15,19 @@ if (location.hash.startsWith("#key=")) {
   localStorage.setItem("key", location.hash.slice(5));
   history.replaceState(null, "", "/");
 }
+// A long answer, line by line.
+export async function* openStream(path, body, signal) {
+  const reply = await fetch(path, { ...asPost(body), credentials: "same-origin", signal });
+  if (!reply.ok) throw new Error((await reply.json().catch(() => ({}))).error || `Something went wrong (${reply.status})`);
+  const reader = reply.body.pipeThrough(new TextDecoderStream()).getReader();
+  for (let rest = ""; ;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const lines = (rest + value).split("\n");
+    rest = lines.pop();
+    for (const line of lines) yield JSON.parse(line);
+  }
+}
+const asPost = (body) => ({ method: "POST", headers: { "Content-Type": "application/json", "X-Recon": localStorage.getItem("key") || "" }, body: JSON.stringify(body || {}) });
 export const get = (path) => ask(path);
-export const post = (path, body) => ask(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Recon": localStorage.getItem("key") || "" }, body: JSON.stringify(body || {}) });
+export const post = (path, body) => ask(path, asPost(body));

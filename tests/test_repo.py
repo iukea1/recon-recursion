@@ -224,3 +224,10 @@ def test_the_ticket_template_is_complete():
     template = yaml.safe_load((ROOT / "tickets.example.yml").read_text())
     for system, needed in tickets.NEEDED.items():
         assert set(needed) <= set(template[system])
+
+
+def test_the_analyst_template_is_valid(monkeypatch):
+    from kit import analyst
+
+    monkeypatch.setattr(analyst, "_settings_file", lambda: ROOT / "analyst.example.yml")
+    assert analyst.settings()["port"] == 11434

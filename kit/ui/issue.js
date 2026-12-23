@@ -1,6 +1,7 @@
 // One exposure as a card: a single line until it is opened, then what it means, where it
 // came from, how to close it, and a button that proves it is closed.
 
+import { askSheet } from "./ask.js";
 import { post } from "./api.js";
 import { beckon, foldAway, land, refuse, unfold } from "./motion.js";
 import { ago, copy, day, fill, h, scoreMark, toast } from "./ui.js";
@@ -169,6 +170,7 @@ function inside(i, { target, domains, busy, supplier, state, openIssue, refresh,
       t ? (t.url ? h("a", { class: "link", href: t.url, target: "_blank", rel: "noopener noreferrer", tip: `Open in ${t.system}` }, t.key) : h("span", { tabindex: 0, tip: "A made-up ticket" }, t.key)) : null,
       t ? (t.behind && system ? h("button", { class: "link", tip: "Tell the ticket what changed", onclick: ticketed }, "Update ticket") : null)
         : system && !closed && i.status !== "accepted" ? h("button", { class: "link", tip: system === "Demo" ? "Made up here. Nothing is sent" : `In ${system}`, onclick: ticketed }, "Open ticket") : null,
+      state.target.analyst ? h("button", { class: "link", tip: "Ask the model on this computer", onclick: () => askSheet(state, i, openIssue) }, "Ask") : null,
       h("button", { class: "link", tip: "Copy as text", "aria-live": "polite", onclick: (e) => copy(ticket(i), e.currentTarget) }, "Copy")),
     extra,
     together(i, state, openIssue),

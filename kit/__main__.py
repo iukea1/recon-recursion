@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from . import (
-    assets, exports,
+    analyst, assets, exports,
     PRESETS, KitError, affected, check, cloud, diff, family, feeds, gate, intel, keys, limits, model, owners, ranges, report, scanner,
     scope, tickets, view, web,
 )  # fmt: skip
@@ -100,6 +100,30 @@ def cmd_issues(args):
 def _plain(text):
     """Text from other people's servers, without the control characters that could drive a terminal."""
     return "".join(c if c.isprintable() else " " for c in str(text))
+
+
+def cmd_ask(args):
+    state = view.build(args.target)
+    question = " ".join(args.question) or analyst.IDEAS[0]
+    about, pieces = analyst.ask(state, question, args.issue)
+    _say(f"Asking {about['model']} on this computer. It may need a minute to read {about['read']} open exposures")
+    if about["read"] < about["of"]:
+        _say(f"Only {about['read']} of {about['of']} exposures fit. Raise 'context' in {analyst.WHERE}")
+    answer = ""
+    for piece in pieces:
+        answer += piece
+        print("".join(c if c == "\n" or c.isprintable() else " " for c in piece), end="", flush=True)
+    print()
+    known = {issue["id"]: issue for issue in state["issues"]}
+    mentioned = [name for name in dict.fromkeys(f"E{n}" for n in analyst.NUMBER.findall(answer)) if name in about["refs"]]
+    if mentioned:
+        print("\nWhat the register says:")
+    for name in mentioned:
+        issue = known[about["refs"][name]]
+        print(_plain(f"  {name:4} {issue['score']['value']:3}  {issue['id']}  {issue['status']:8}  {issue['playbook']['title']} ({issue['host']})"))
+    for doubt in analyst.doubts(state, question, answer):
+        _say(f"Warning: {doubt}")
+    return 0
 
 
 def cmd_paths(args):
@@ -402,6 +426,11 @@ def parser():
     i.add_argument("--all", action="store_true", help="include fixed and accepted issues")
     i.add_argument("--sarif", action="store_true", help="print the open ones for GitHub's Security tab")
     i.set_defaults(run=cmd_issues)
+    q = sub.add_parser("ask", help="ask a language model on this computer about the results")
+    q.add_argument("target")
+    q.add_argument("question", nargs="*", help="in your own words; without one, it says what to fix first")
+    q.add_argument("--issue", help="an id, as shown by issues, that the question is about")
+    q.set_defaults(run=cmd_ask)
     h = sub.add_parser("paths", help="show problems that are worse together")
     h.add_argument("target")
     h.set_defaults(run=cmd_paths)

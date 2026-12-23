@@ -12,7 +12,7 @@ from urllib.parse import quote, urlsplit
 import kit
 
 from . import KitError, cloud, family, intel, kinds, limits, model, owners, playbook, register, retire, rules, scope, score
-from . import tickets, visual
+from . import analyst, tickets, visual
 from . import assets as owned
 
 UNRESOLVED = ("open", "unseen")  # "unseen" was not seen lately, but nothing shows that it was fixed
@@ -82,6 +82,7 @@ def build(target, demo=False):
     info = _info(allowed, target, demo)
     info["open"] = len(unresolved)
     info["tickets"] = "Demo" if demo else tickets.ready()
+    info["analyst"] = analyst.ready() or ("Demo" if demo else None)
     info["new"] = sum(i["new"] for i in unresolved)
     info["top_score"] = max((i["score"]["value"] for i in unresolved), default=0)
     info["seeds"] = len(owned.seeds(body["assets"]))
@@ -115,6 +116,7 @@ def _info(allowed, name, demo):
         "top_score": 0,
         "seeds": 0,
         "tickets": None,
+        "analyst": None,
         "last_scan": None,
     }
 

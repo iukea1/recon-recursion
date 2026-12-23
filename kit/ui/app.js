@@ -1,4 +1,5 @@
 import { get, post } from "./api.js";
+import { askSheet } from "./ask.js";
 import { issueCard } from "./issue.js";
 import { ExposureMap } from "./map.js";
 import { FALL, calm, land, move, refuse, underline } from "./motion.js";
@@ -83,6 +84,7 @@ function header() {
     h("nav", { class: "tabs", "aria-label": "Views" }, VIEWS.map(([v, label]) =>
       h("a", { href: `#/${S.name}/${v}`, "aria-current": S.view === v ? "page" : null }, label, v === "changes" && fresh ? h("sup", null, fresh) : null))),
     h("button", { class: "find", onclick: palette, "aria-label": "Search or check a CVE" }, icon("search"), h("span", null, "Find a host or CVE"), h("kbd", null, "/")),
+    h("button", { class: "link", onclick: () => S.state && askSheet(S.state, null, openIssue) }, "Ask"),
     jobPill() || h("button", { class: "btn main", onclick: () => scan() }, "Scan"));
   underline("tabs", bar.querySelector("[aria-current]"));
 }
@@ -260,6 +262,7 @@ function palette() {
         ]
       : [
           { text: "Start a scan", go: scan },
+          { text: "Ask about the results", go: () => askSheet(S.state, null, openIssue) },
           ...VIEWS.map(([v, label]) => ({ text: `Go to ${label.toLowerCase()}`, go: () => go(S.name, v) })),
           ...S.targets.filter((t) => t.name !== S.name).map((t) => ({ text: `Switch to ${t.name}`, go: () => go(t.name) })),
           { text: "Switch light or dark", go: flip },
