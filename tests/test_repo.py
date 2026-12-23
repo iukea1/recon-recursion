@@ -8,7 +8,8 @@ import sys
 import pytest
 import yaml
 
-from kit import ROOT, check, keys
+from kit import ROOT, KitError, check, keys
+from kit import __main__ as command_line
 from kit.__main__ import main
 
 
@@ -72,3 +73,38 @@ def test_old_style_call_explains_itself():
     out = cli("-t", "example.com")
     assert out.returncode == 2
     assert "scope file" in out.stderr
+
+
+@pytest.mark.parametrize("answer", [EOFError, KeyboardInterrupt])
+def test_a_scan_can_be_cancelled_at_the_prompt(monkeypatch, answer):
+    def interrupted(_):
+        raise answer
+
+    monkeypatch.setattr("builtins.input", interrupted)
+    with pytest.raises(KitError, match="nothing was scanned"):
+        command_line._confirm()
+
+
+@pytest.mark.parametrize("terminal, extra, asked", [(True, [], 1), (True, ["--", "-y"], 0), (False, [], 0)])
+def test_the_prompt_is_only_for_people(monkeypatch, tmp_path, terminal, extra, asked):
+    prompts, commands = [], []
+    monkeypatch.setattr(command_line, "SCANS", tmp_path)
+    monkeypatch.setattr(command_line, "_confirm", lambda: prompts.append(1))
+    monkeypatch.setattr("sys.stdin", type("In", (), {"isatty": lambda self: terminal})())
+    monkeypatch.setattr(command_line.subprocess, "run", lambda cmd, **options: commands.append((cmd, options)) or type("R", (), {"returncode": 1}))
+    assert main(["scan", "lab", "lab", *extra]) == 1  # the fake BBOT writes no results
+    assert len(prompts) == asked
+    cmd, options = commands[0]
+    assert options["stdin"] is subprocess.DEVNULL  # BBOT must never wait on its own prompt
+    assert "--yes" not in cmd  # it would also trust custom module folders
+
+
+def test_ctrl_c_during_a_scan_exits_cleanly(monkeypatch, tmp_path, capsys):
+    def interrupted(*_, **__):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(command_line, "SCANS", tmp_path)
+    monkeypatch.setattr("sys.stdin", type("In", (), {"isatty": lambda self: False})())
+    monkeypatch.setattr(command_line.subprocess, "run", interrupted)
+    assert main(["scan", "lab", "lab"]) == 130
+    assert "stopped" in capsys.readouterr().err

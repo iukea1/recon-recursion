@@ -17,6 +17,7 @@ How every part of this repo works and how the parts connect. For a first scan, r
 - [Tests and CI](#tests-and-ci)
 - [Common changes](#common-changes)
 - [Troubleshooting](#troubleshooting)
+- [Upgrading from the first version](#upgrading-from-the-first-version)
 - [Known limits](#known-limits)
 
 ## The idea
@@ -102,9 +103,9 @@ In detail, `cmd_scan` in `kit/__main__.py`:
 6. Reads `output.json` to see if the scan really finished. BBOT can exit with 0 after a failed start, so its exit code alone isn't trusted.
 7. Compares with the previous finished scan of the same target and profile.
 
-Exit codes: 0 success, 1 refused or failed, 2 wrong usage.
+Exit codes: 0 success, 1 refused or failed, 2 wrong usage, 130 stopped with Ctrl+C.
 
-At a terminal, BBOT waits for Enter before it starts. Without one, as in cron, it starts straight away.
+At a terminal, the kit asks you to press Enter before BBOT starts. Without one, as in cron, or with `-- -y`, it starts straight away. BBOT itself runs detached from the keyboard, because its own prompt can stay invisible and look like a hang. Ctrl+C still stops a scan.
 
 ## Scope files
 
@@ -139,6 +140,8 @@ A scan is refused if:
 - its intensity is above `max_intensity`
 - invasive modules (nuclei) are enabled and nobody is at the terminal
 - the scan name was changed
+
+![Three refused scans](docs/images/refusals.png)
 
 **Intensity** comes from BBOT's module flags: any `loud` or `invasive` module makes a scan `full`; otherwise any `active` module makes it `standard`; otherwise it is `passive`.
 
@@ -269,6 +272,8 @@ Then scan with `--server`, and query with BBOT's `bbctl` or the API documented a
 
 `tests/lab.sh` starts web servers on an internal Docker network with no route out, scans them, plants a "forgotten" staging server with an exposed `.git` folder, scans again, and checks that exactly that is reported.
 
+![The lab test passing nine checks](docs/images/lab-test.png)
+
 `.github/workflows/check.yml` runs both on every pull request. Every Monday it also runs `make verify` against the **newest** BBOT. A failure there means the next upgrade needs work; the pinned version is unaffected.
 
 ## Common changes
@@ -294,6 +299,13 @@ Then scan with `--server`, and query with BBOT's `bbctl` or the API documented a
 | `-p was given more than once` | Presets can't be added after `--`; make a profile that includes both |
 | `scan ... did not finish` | See `scan.log` in the scan folder. A module that needs the internet may have failed to start |
 | `network recon-server not found` | Start BBOT Server before using `--server` |
+
+## Upgrading from the first version
+
+- `./bbot.sh -t example.com -p ...` is replaced by a scope file and `./bbot.sh scan <target>`.
+- The two original presets still exist as profiles: `subdomain-web-nuclei` and `subdomain-screenshot-portscan`. Both need `max_intensity: full`.
+- There is no image to build. BBOT's published image is used, at the version in `.bbot-version`.
+- Your `custom_bbot/` folder, keys and old results stay where they are. You can delete the old `tools`, `cache`, `lib` and `temp` folders inside `custom_bbot/.bbot/`.
 
 ## Known limits
 
