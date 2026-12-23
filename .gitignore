@@ -2,6 +2,7 @@
 custom_bbot/
 secrets.yml
 tickets.yml
+analyst.yml
 .env
 scans/
 *.sqlite3

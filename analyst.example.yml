@@ -1,0 +1,5 @@
+# Copy to custom_bbot/.config/analyst.yml and name a model that Ollama has on this computer.
+# Install Ollama from https://ollama.com, then run: ollama pull gemma3:4b
+model: gemma3:4b # a bigger model answers better, if your computer can run it. Cloud models are refused
+port: 11434 # where Ollama listens
+context: 8192 # how much text the model reads at once. More needs more memory

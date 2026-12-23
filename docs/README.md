@@ -23,6 +23,6 @@ Click a feature to see how to use it and how it works. New here? Start with [the
 |---|---|
 | [![Changes between scans](images/ui-changes.png)](changes.md)<br>**[Changes between scans](changes.md)**<br>What appeared, vanished or looks different | [![Reports and exports](images/ui-report.png)](reports.md)<br>**[Reports and exports](reports.md)**<br>One page for management, and CSV or JSON for the rest |
 | [![Audit evidence](images/ui-audit.png)](audit-evidence.md)<br>**[Audit evidence](audit-evidence.md)**<br>What you found and closed, for PCI DSS, ISO 27001 and SOC 2 | [![Scan safely](images/ui-scan.png)](scanning.md)<br>**[Scan safely](scanning.md)**<br>Permission, hours, speed and an emergency stop |
-| **[Alerts, feeds and schedules](alerts.md)**<br>Slack, Splunk, Elastic and cron<br><br>**[API keys](api-keys.md)**<br>Find more with keys for public sources<br><br>**[GitHub Action](github-action.md)**<br>Scan every night, with results in the Security tab | |
+| **[Alerts, feeds and schedules](alerts.md)**<br>Slack, Splunk, Elastic and cron<br><br>**[API keys](api-keys.md)**<br>Find more with keys for public sources<br><br>**[GitHub Action](github-action.md)**<br>Scan every night, with results in the Security tab || [![Ask your results](images/ui-ask.png)](analyst.md)<br>**[Ask your results](analyst.md)**<br>A model on your own computer answers |
 
 For how the code fits together, read [DOCUMENTATION.md](../DOCUMENTATION.md).

@@ -32,6 +32,10 @@ for arg in "$@"; do
 done
 port="${RECON_UI_PORT:-8808}"
 case "${1:-}" in
+    # A name for this computer, so that the analyst can reach a model that runs on it.
+    ui | demo | ask) options+=(--add-host host.docker.internal:host-gateway) ;;
+esac
+case "${1:-}" in
     ui | demo) options+=(-p "127.0.0.1:$port:8808" -e RECON_UI_PORT="$port") ;; # never reachable from other machines
     report) options+=(-v "$PWD:/out" -e RECON_OUT=/out) ;;
 esac

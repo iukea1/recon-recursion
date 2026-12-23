@@ -33,7 +33,7 @@ def test_imports_exist(path):
     for names, source in re.findall(r"import \{([^}]+)\} from \"\./(\w+\.js)\"", path.read_text()):
         text = (UI / source).read_text()
         for name in names.split(","):
-            assert re.search(rf"export (async )?(const|let|function|class) {name.strip()}\b", text), f"{name} in {source}"
+            assert re.search(rf"export (async )?(const|let|function\*?|class) {name.strip()}\b", text), f"{name} in {source}"
 
 
 def test_icons_exist():

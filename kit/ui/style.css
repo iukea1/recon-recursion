@@ -242,6 +242,11 @@ main { transition: translate .55s var(--spring); } body:has(dialog.side:not([dat
 dialog.side .sheet > * { animation: up .4s .1s var(--ease) backwards; } dialog.side .sheet > :nth-child(n + 3) { animation-delay: .16s; } dialog.side .sheet > :nth-child(n + 5) { animation-delay: .22s; }
 .sheet { padding: 24px; display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); }
 .sheet > header { display: flex; align-items: center; gap: 14px; }
+.talk, .turn { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); } .talk { gap: 30px; } .talk:empty { display: none; }
+.turn h3 { padding-bottom: 8px; border-bottom: 1px solid var(--ink); } .answer { white-space: pre-line; overflow-wrap: anywhere; } .turn .pulse { display: inline-block; margin-right: 6px; }
+.ideas { display: grid; gap: 12px; justify-items: start; } .ideas[hidden] { display: none; }
+.asking { display: flex; gap: 10px; } .asking .btn { flex: none; min-width: 74px; }
+.todo { counter-reset: n; display: grid; gap: 8px; } .todo li { counter-increment: n; } .todo li::before { content: counter(n) ". "; font-weight: 680; }
 .palette { margin-top: 11vh; }
 .palette input { border: 0; border-bottom: 1px solid var(--ink); border-radius: 0; font-size: 20px; min-height: 62px; padding: 0 20px; outline: 0; }
 .palette ul { max-height: 54vh; overflow: auto; }
@@ -296,7 +301,7 @@ main { view-transition-name: view; background: var(--bg); } /* opaque, so that t
   .tabs { order: 9; width: 100%; justify-content: space-between; } .tabs a { min-height: 42px; }
   .home { grid-template: 42% minmax(0, 1fr) / minmax(0, 1fr); } .fix { border: 0; border-top: 1px solid var(--ink); }
   .headline { left: 16px; top: 10px; } .big b { font-size: 46px; } .facts, .mapkeys { display: none; }
-  .fix header { padding: 12px 16px 0; } .fix .filters { flex-wrap: nowrap; justify-content: space-between; gap: 0 8px; } .fix .filters button { font-size: 14px; white-space: nowrap; } .card > button { padding-inline: 16px; } .inside { padding-inline: 16px; }
+  .fix header { padding: 12px 16px 0; } .fix .filters { flex-wrap: nowrap; gap: 0 16px; overflow-x: auto; scrollbar-width: none; } .fix .filters button { flex: none; font-size: 14px; white-space: nowrap; } .card > button { padding-inline: 16px; } .inside { padding-inline: 16px; }
   .wrap { padding: 18px 16px 50px; } .tools .grow:empty { display: none; } .tools input { max-width: none; } .btn, .btn.small { min-height: 42px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
   .lead { grid-template-columns: minmax(0, 1fr); gap: 20px; } h1 { font-size: 27px; }
   .counts { grid-template-columns: 1fr 1fr; gap: 14px; } #toasts { left: 16px; bottom: 16px; }

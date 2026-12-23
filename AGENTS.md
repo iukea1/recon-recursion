@@ -34,6 +34,7 @@ Without Docker, prefix `RECON_ENGINE=local PYTHON=.venv/bin/python` to use every
 - Slack messages: `kit/alerts.py`. Splunk, Elastic and JSON lines: `kit/feeds.py`.
 - Companies we own and domains that may be theirs: `kit/family.py`. Cloud exports: `kit/cloud.py`, with the providers' address lists in `kit/ranges.py`.
 - Who closes what: `kit/owners.py`. Jira, ServiceNow and GitHub tickets: `kit/tickets.py`. Attack paths and audit controls: `kit/kinds.yml`, read by `kit/kinds.py`; a new playbook title needs a kind there.
+- Questions to a local model, and what it may read: `kit/analyst.py`.
 - Tags, which assets are ours and the seeds of the next scan: `kit/assets.py`.
 - Reading scan folders: `kit/model.py`. Other modules use its `Snapshot`. Only `kit/diff.py` also reads `output.json`.
 - What we know about an issue over time: `kit/register.py`. How urgent it is: `kit/score.py`. How to close it: `kit/playbooks.yml`.
@@ -57,6 +58,7 @@ Without Docker, prefix `RECON_ENGINE=local PYTHON=.venv/bin/python` to use every
 - The kit never holds cloud credentials, and keeps only addresses, names, types and ids from an export.
 - "Not in your cloud" needs a complete, recent export. Otherwise the answer is "unknown", with the reason.
 - Only whole public lists are downloaded. Never look up a single CVE, host or product at an outside service.
+- The analyst asks only Ollama on this computer, never a cloud model, and has no setting for an address. The model gets no tools, no text that other servers wrote, and no notes. Its answers are text, checked against the register, and never change anything.
 - No runtime dependency beyond what the BBOT image contains (Python, PyYAML, BBOT).
 
 ## The page
