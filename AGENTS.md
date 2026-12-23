@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-This repo wraps the BBOT scanner so that scans stay inside a written scope, and turns the results into a ranked list of issues that people can close and prove closed. Read [DOCUMENTATION.md](DOCUMENTATION.md) for how the parts connect; its "Common changes" section has a recipe for most tasks.
+This repo wraps the BBOT scanner so that scans stay inside a written scope, and turns the results into a ranked list of issues that people can close and prove closed. Read [DOCUMENTATION.md](DOCUMENTATION.md) for how the parts connect, and the feature's page under [docs/](docs/README.md) for what it promises to users. In DOCUMENTATION.md, "Common changes" has a recipe for most tasks.
 
 ## Safety rules
 
@@ -38,6 +38,7 @@ Without Docker, prefix `RECON_ENGINE=local PYTHON=.venv/bin/python` to use every
 - What we know about an issue over time: `kit/register.py`. How urgent it is: `kit/score.py`. How to close it: `kit/playbooks.yml`.
 - What the page, report and exports show: `kit/view.py` first, then `kit/ui/`, `kit/report.py` or `kit/exports.py`.
 - `bbot.sh` only starts the container. Keep logic in `kit/`.
+- What a feature does and how to use it: its page in `docs/`. How the code fits together: `DOCUMENTATION.md`. Say each thing in one place. A new feature gets a page, a tile in `docs/README.md` and `README.md`, and a line under "Features" in `DOCUMENTATION.md`.
 
 ## Invariants
 
@@ -73,4 +74,4 @@ Most examples online are for BBOT 2. In 3.x, `web-basic` is `web`, `--allow-dead
 
 ## Definition of done
 
-`make verify` passes, new behavior has a test, every new refusal has a case in `tests/test_gate.py`, and DOCUMENTATION.md still matches the code.
+`make verify` passes, new behavior has a test, every new refusal has a case in `tests/test_gate.py`, and both the feature's page in `docs/` and DOCUMENTATION.md still match the code.

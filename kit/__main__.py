@@ -188,7 +188,7 @@ def cmd_cloud(args):
         if args.add:
             print("Scan this target to compare.")
             return 0
-        raise KitError("no cloud export yet. Pipe one in with --add; DOCUMENTATION.md lists the commands")
+        raise KitError("no cloud export yet. Pipe one in with --add; docs/cloud-match.md lists the commands")
     hosts = {a["host"]: a["cloud"] for a in state["assets"] if a["cloud"]}
     if args.json:
         print(json.dumps({**state["cloud"], "hosts": hosts}, indent=2))

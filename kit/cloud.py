@@ -362,7 +362,7 @@ def add(target, text, emit=print, now=None):
         try:
             answer = read(doc)
         except (KeyError, TypeError, ValueError, AttributeError) as e:
-            raise KitError(f"this export has an unexpected form ({type(e).__name__}). See DOCUMENTATION.md") from None
+            raise KitError(f"this export has an unexpected form ({type(e).__name__}). See docs/cloud-match.md") from None
         if answer:
             source, rows, partial = answer
             for row in filter(None, rows):
@@ -371,7 +371,7 @@ def add(target, text, emit=print, now=None):
                 part["rows"].append(row)
                 part["partial"] = part["partial"] or partial
     if not found and not tags:
-        raise KitError("no public addresses, names or DNS records in this export. DOCUMENTATION.md lists the commands")
+        raise KitError("no public addresses, names or DNS records in this export. docs/cloud-match.md lists the commands")
     if found:
         path = _file(target)
         path.parent.mkdir(parents=True, exist_ok=True)
