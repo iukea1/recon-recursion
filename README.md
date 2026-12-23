@@ -90,3 +90,7 @@ The safety gate reads the settings BBOT will really use. An expired permission, 
 - **[DOCUMENTATION.md](DOCUMENTATION.md)**: how every part works, [scheduling](DOCUMENTATION.md#alerts-and-scheduling), [troubleshooting](DOCUMENTATION.md#troubleshooting) and [upgrading from the first version](DOCUMENTATION.md#upgrading-from-the-first-version)
 - **[AGENTS.md](AGENTS.md)**: rules and commands for AI coding agents
 - **Contributing**: run `make setup` once and `make verify` before each commit
+
+## License
+
+[MIT](LICENSE). BBOT is a separate project with its own license.

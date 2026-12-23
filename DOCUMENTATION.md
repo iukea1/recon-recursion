@@ -312,4 +312,3 @@ Then scan with `--server`, and query with BBOT's `bbctl` or the API documented a
 - The gate prevents mistakes; it is not a security boundary. Anyone who can edit the scope file or run BBOT directly can go around it.
 - It checks module flags and scope settings, not every BBOT option. For example, `-c` can still raise request rates.
 - Slack delivery and scans over the public internet have not been tested as part of this repo. The lab covers the rest offline.
-- There is no license yet, so others have no stated right to reuse the code.
