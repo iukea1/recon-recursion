@@ -22,105 +22,32 @@ cd recon-recursion
 
 Open the link it prints.
 
-## What you can do with it
+## Features
 
-### Fix the right thing first
+Click a picture for details.
 
-The map puts your domain in the center. Each band outward is one more step an attacker takes to find something, and each diamond is an exposure. The list beside it gives every exposure a score from 0 to 100, based on how bad it is and whether attackers already use it.
+### Know what you have
 
-![The exposure map with a ranked list of what to fix first](docs/images/ui-map.png)
-
-### See where it came from and how to close it
-
-Open an exposure to draw the route that led to it. The card gives you the risk in one line and the steps to close it. Assign it, accept the risk until a date, or copy it as a ticket.
-
-![An open exposure: its path on the map, its risk and the steps to close it](docs/images/ui-issue.png)
-
-### Prove that it's fixed
-
-**Check if fixed** scans only that one spot again. An exposure counts as fixed when the place answered and the problem was gone. A server that doesn't answer is not proof.
-
-![An exposure marked as proven fixed after a new check](docs/images/ui-fixed.png)
-
-### Notice what changed
-
-Every scan is compared with the one before. Drag across a website to see it before and after. New login pages and possible defacements are flagged.
-
-![Websites before and after, with new and missing hosts below](docs/images/ui-changes.png)
-
-### Find what you forgot
-
-Browse everything you own as screenshots. Parked, broken and abandoned systems are listed as things you could shut down.
-
-![A wall of website screenshots with scores and technologies](docs/images/ui-assets.png)
-
-### Answer "are we affected?"
-
-A new vulnerability is in the news. Type its CVE number or a product name, and see which of your systems may have it. It searches saved scans, so nothing is scanned.
-
-![Search results for a CVE: likely affected systems and ones worth checking](docs/images/ui-affected.png)
-
-### Find companies and domains you forgot
-
-Enter your acquisitions, import them from a spreadsheet, or name your company once and let the kit look them up. It lists what you own, what it sold, and the domains that may be yours but no scan covers. The lookup reads a public list as a whole, so nobody learns who you are looking at. Nothing is scanned until you give permission.
-
-![Domains that may belong to subsidiaries, with the evidence, above the tree of companies](docs/images/ui-companies.png)
-
-![A form for a company's name, domains, dates and owner](docs/images/ui-company.png)
-
-[How it decides](DOCUMENTATION.md#companies-you-own)
-
-### Confirm what is yours
-
-Tag assets and confirm the ones you own. Clear cases are verified for you, with the evidence. The next scan starts at all of them, so a known system isn't lost when a public source forgets it.
-
-![An asset with its tags, the question whether it is yours, and how sure the app is](docs/images/ui-asset.png)
-
-Only assets inside your scope file are scanned. The rest are tracked until you have permission. [How it scores](DOCUMENTATION.md#your-assets)
-
-### Compare with your cloud
-
-Systems that run at a cloud provider but in none of your accounts, and systems in your accounts that no scan has seen. Works with AWS, Azure, Google Cloud and Cloudflare. The kit never gets a key: you run a read-only command and pipe in its output.
-
-![A staging shop that runs at AWS, but not in the exported accounts](docs/images/ui-cloud.png)
-
-[Export commands](DOCUMENTATION.md#cloud-match)
-
-### Set your own rules
-
-Say what must never be on the internet, such as databases, remote desktops or admin tools. Six rules are included, and a new one is a few lines of text. A broken rule becomes an exposure with your own steps to close it.
-
-![An admin tool that breaks a rule, with its route on the map and the steps to close it](docs/images/ui-rule.png)
-
-```yaml
-test-system:
-  title: Hide the test system
-  risk: Test systems are often unpatched and hold copies of real data.
-  severity: LOW
-  when: {host: '^(dev|test|staging)[.-]'}
-  steps:
-    - Allow access only through the VPN.
-```
-
-[How rules work](DOCUMENTATION.md#exposure-rules)
-
-### Show progress to management
-
-See the trend, the time it takes to fix things and what was proven fixed. Export a one-page report, or the data as CSV or JSON.
-
-| In the app | The one-page report |
+| | |
 |---|---|
-| ![Report view with a trend chart and key figures](docs/images/ui-report.png) | ![Printable one-page executive report](docs/images/report.png) |
+| [![Asset inventory](docs/images/ui-assets.png)](docs/asset-inventory.md)<br>**[Asset inventory](docs/asset-inventory.md)**<br>Every system as a screenshot, and which ones you could shut down | [![Confirm and tag assets](docs/images/ui-asset.png)](docs/confirm-assets.md)<br>**[Confirm and tag assets](docs/confirm-assets.md)**<br>Say what is yours, tag it, and scan it again every time |
+| [![Companies and acquisitions](docs/images/ui-companies.png)](docs/companies.md)<br>**[Companies and acquisitions](docs/companies.md)**<br>What you own, what you bought, and the domains nobody watches | [![Cloud match](docs/images/ui-cloud.png)](docs/cloud-match.md)<br>**[Cloud match](docs/cloud-match.md)**<br>Systems that are in none of your cloud accounts |
 
-### Feed your security tools
+### Fix what matters
 
-Get new exposures in Slack. Send every change, from found to fixed, to Splunk or Elastic, or print it as JSON for anything else. Leaked secrets are masked first. [Set it up](DOCUMENTATION.md#alerts-and-scheduling)
-
-### Use it your way
-
-| Dark mode | On a phone-sized screen |
+| | |
 |---|---|
-| ![The same map in dark mode](docs/images/ui-dark.png) | ![The map and fix list on a small screen](docs/images/ui-phone.png) |
+| [![Exposure map and priorities](docs/images/ui-map.png)](docs/exposure-map.md)<br>**[Exposure map and priorities](docs/exposure-map.md)**<br>Where each exposure came from, and what to fix first | [![Fix it and prove it](docs/images/ui-fixed.png)](docs/fix-and-prove.md)<br>**[Fix it and prove it](docs/fix-and-prove.md)**<br>Steps to close it, and a check that proves the fix |
+| [![Are we affected?](docs/images/ui-affected.png)](docs/affected.md)<br>**[Are we affected?](docs/affected.md)**<br>Search your systems for a CVE or product | [![Your own rules](docs/images/ui-rule.png)](docs/exposure-rules.md)<br>**[Your own rules](docs/exposure-rules.md)**<br>Say what must never be on the internet |
+
+### Stay on top of it
+
+| | |
+|---|---|
+| [![Changes between scans](docs/images/ui-changes.png)](docs/changes.md)<br>**[Changes between scans](docs/changes.md)**<br>What appeared, vanished or looks different | [![Reports and exports](docs/images/ui-report.png)](docs/reports.md)<br>**[Reports and exports](docs/reports.md)**<br>One page for management, and CSV or JSON for the rest |
+| [![Scan safely](docs/images/ui-scan.png)](docs/scanning.md)<br>**[Scan safely](docs/scanning.md)**<br>Permission, hours, speed and an emergency stop | **[Alerts, feeds and schedules](docs/alerts.md)**<br>Slack, Splunk, Elastic and cron<br><br>**[API keys](docs/api-keys.md)**<br>Find more with keys for public sources |
+
+It also works in dark mode and [on a phone-sized screen](docs/images/ui-phone.png).
 
 ## What it finds
 
@@ -153,7 +80,7 @@ cp targets/example.yml targets/mycorp.yml    # then edit it
 
 ![Choosing how loud a scan is](docs/images/ui-scan.png)
 
-**3. Scan again later** to see what changed. You can [schedule it](DOCUMENTATION.md#alerts-and-scheduling).
+**3. Scan again later** to see what changed. You can [schedule it](docs/alerts.md#scan-on-a-schedule).
 
 > [!IMPORTANT]
 > Only scan systems you own or have written permission to test. The scope file records that permission. It does not replace it.
@@ -162,7 +89,7 @@ cp targets/example.yml targets/mycorp.yml    # then edit it
 
 ![Modules per profile: passive 38, standard 59, full 67, colored by how intrusive they are](docs/images/profiles.png)
 
-A full scan can cause side effects. It needs `max_intensity: full` in the scope file and a person who confirms it.
+A full scan can cause side effects. It needs `max_intensity: full` in the scope file and a person who confirms it. [More about profiles](docs/scanning.md#profiles-and-add-ons)
 
 ### Stay in control
 
@@ -185,22 +112,23 @@ Everything also works without the app.
 |---|---|
 | `./bbot.sh ui` | Open the app |
 | `./bbot.sh scan mycorp standard` | Scan. Add `--dry-run` to only check whether it's allowed |
-| `./bbot.sh issues mycorp` | List what to fix, most urgent first |
-| `./bbot.sh verify mycorp <issue>` | Check whether one issue is fixed |
-| `./bbot.sh affected mycorp CVE-2021-41773` | Search saved scans for a CVE or product |
-| `./bbot.sh family mycorp "My Company"` | List the companies yours owns, and domains that may be yours |
-| `./bbot.sh family mycorp --import < list.csv` | Enter your own acquisitions. `--enter` adds a single one |
-| `./bbot.sh assets mycorp <host> --confirm --tag Berlin` | Confirm and tag an asset. Without a host, list them all |
-| `... \| ./bbot.sh cloud mycorp --add` | Compare what is exposed with your cloud accounts |
-| `./bbot.sh report mycorp` | Write the one-page report |
-| `./bbot.sh feed mycorp` | Send issue changes to Splunk or Elastic. Add `--print` for JSON |
-| `./bbot.sh diff mycorp` | Compare the last two scans |
-| `./bbot.sh stop` and `resume` | Block all scans, and allow them again |
-| `./bbot.sh check` and `keys` | Check your scope files and rules, and see which [API keys](DOCUMENTATION.md#api-keys-and-secrets) are set |
+| `./bbot.sh issues mycorp` | [List what to fix](docs/exposure-map.md), most urgent first |
+| `./bbot.sh verify mycorp <issue>` | [Check whether one issue is fixed](docs/fix-and-prove.md) |
+| `./bbot.sh affected mycorp CVE-2021-41773` | [Search saved scans](docs/affected.md) for a CVE or product |
+| `./bbot.sh family mycorp "My Company"` | [List the companies](docs/companies.md) yours owns, and domains that may be yours |
+| `./bbot.sh family mycorp --import < list.csv` | [Enter your own acquisitions](docs/companies.md). `--enter` adds a single one |
+| `./bbot.sh assets mycorp <host> --confirm --tag Berlin` | [Confirm and tag an asset](docs/confirm-assets.md). Without a host, list them all |
+| `... \| ./bbot.sh cloud mycorp --add` | [Compare what is exposed](docs/cloud-match.md) with your cloud accounts |
+| `./bbot.sh report mycorp` | [Write the one-page report](docs/reports.md) |
+| `./bbot.sh feed mycorp` | [Send issue changes](docs/alerts.md) to Splunk or Elastic. Add `--print` for JSON |
+| `./bbot.sh diff mycorp` | [Compare the last two scans](docs/changes.md) |
+| `./bbot.sh stop` and `resume` | [Block all scans](docs/scanning.md), and allow them again |
+| `./bbot.sh check` and `keys` | Check your scope files and rules, and see which [API keys](docs/api-keys.md) are set |
 
 ## Learn more
 
-- **[DOCUMENTATION.md](DOCUMENTATION.md)**: how every part works, [scheduling](DOCUMENTATION.md#alerts-and-scheduling) and [troubleshooting](DOCUMENTATION.md#troubleshooting)
+- **[docs/](docs/README.md)**: one page per feature
+- **[DOCUMENTATION.md](DOCUMENTATION.md)**: how the parts connect, and [troubleshooting](DOCUMENTATION.md#troubleshooting)
 - **[AGENTS.md](AGENTS.md)**: rules and commands for AI coding agents
 - **Contributing**: run `make setup` once and `make verify` before each commit
 
