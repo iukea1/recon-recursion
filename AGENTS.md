@@ -55,6 +55,7 @@ Plain JavaScript modules in `kit/ui/`, no build step. Reload the browser after a
 - Build elements with `h()` from `ui.js`. HTML strings and inline handlers or styles are blocked by the content policy, and `tests/test_ui.py` refuses them.
 - Few words: a title says what to do, details go into the opened card or a tooltip.
 - Keep the chart look: flat colors, ruled lines, square corners, magenta only for routes and notes. No pills, gradients, glows, shadows or decorative icons.
+- Motion goes through `motion.js`: things have weight, what closes drops back to where it came from, and nothing moves under reduced motion. Answer an action on the element itself.
 - Check both themes, a narrow window, the keyboard, and reduced motion.
 
 ## BBOT 3 pitfalls

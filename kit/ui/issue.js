@@ -2,7 +2,8 @@
 // came from, how to close it, and a button that proves it is closed.
 
 import { post } from "./api.js";
-import { ago, copy, day, fill, h, icon, scoreMark, toast } from "./ui.js";
+import { beckon, foldAway, land, refuse, unfold } from "./motion.js";
+import { ago, copy, day, fill, h, scoreMark, toast } from "./ui.js";
 
 // Several steps often happen on one host (name, port, page), so they share one stop.
 export function trail(path, domains = []) {
@@ -60,27 +61,33 @@ function inside(i, { target, domains, busy, supplier, refresh, closed, p }) {
     try {
       await post(`/api/issue/${target}/${i.id}`, fields);
       toast(done, "good");
-      refresh();
+      await refresh();
+      land(document.querySelector(`.card[data-id="${CSS.escape(i.id)}"] .acts`));
     } catch (e) {
       toast(e.message, "bad");
     }
   };
-  const show = (node) => {
+  // Pressing the same button again puts its form away.
+  let shown = null;
+  const show = async (what, node) => {
+    const again = shown === what, had = shown;
+    shown = again ? null : what;
+    if (again) return foldAway(extra);
     fill(extra, node);
-    extra.hidden = false;
-    node.querySelector("input")?.focus();
-    requestAnimationFrame(() => node.scrollIntoView({ block: "nearest" }));
+    node.querySelector("input").focus({ preventScroll: true });
+    if (!had) await unfold(extra);
+    node.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
   const assign = () => {
     const name = h("input", { type: "text", placeholder: p.owner_hint || "Team or person", value: i.owner || "", "aria-label": "Owner", maxlength: 80 });
-    show(h("form", { class: "mini", onsubmit: (e) => { e.preventDefault(); act({ action: "assign", owner: name.value.trim() }, "Owner saved"); } }, name,
+    show("assign", h("form", { class: "mini", onsubmit: (e) => { e.preventDefault(); act({ action: "assign", owner: name.value.trim() }, "Owner saved"); } }, name,
       h("div", null, h("button", { class: "btn small main" }, "Save owner"))));
   };
   const accept = () => {
     const why = h("input", { type: "text", placeholder: "Why is this OK for now?", "aria-label": "Reason", maxlength: 300 });
     const until = (days) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
-    const pick = (days) => (why.value.trim() ? act({ action: "accept", until: until(days), reason: why.value.trim() }, `Accepted until ${day(until(days))}`) : (why.focus(), toast("Add a short reason first")));
-    show(h("div", { class: "mini" }, why, h("div", null, [[30, "30 days"], [90, "90 days"], [180, "6 months"]].map(([d, t]) => h("button", { class: "btn small", onclick: () => pick(d) }, t)))));
+    const pick = (days) => (why.value.trim() ? act({ action: "accept", until: until(days), reason: why.value.trim() }, `Accepted until ${day(until(days))}`) : (why.focus(), refuse(why), toast("Add a short reason first")));
+    show("accept", h("div", { class: "mini" }, why, h("div", null, [[30, "30 days"], [90, "90 days"], [180, "6 months"]].map(([d, t]) => h("button", { class: "btn small", onclick: () => pick(d) }, t)))));
   };
   const verify = async (confirm) => {
     try {
@@ -91,17 +98,26 @@ function inside(i, { target, domains, busy, supplier, refresh, closed, p }) {
   };
   // The gate wants a person for some tools, so the target has to be named.
   const askFirst = () => {
-    const name = h("input", { type: "text", placeholder: `Type ${target} to confirm`, "aria-label": `Type ${target} to confirm`, autocomplete: "off", spellcheck: "false", oninput: () => (go.disabled = name.value.trim() !== target) });
+    const name = h("input", { type: "text", placeholder: `Type ${target} to confirm`, "aria-label": `Type ${target} to confirm`, autocomplete: "off", spellcheck: "false", oninput: () => {
+      const ready = name.value.trim() === target;
+      if (ready && go.disabled) beckon(go);
+      go.disabled = !ready;
+    } });
     const go = h("button", { class: "btn small main", disabled: true }, "Check");
-    show(h("form", { class: "mini", onsubmit: (e) => { e.preventDefault(); if (!go.disabled) verify(target); } }, h("p", null, "This check uses the intrusive tools of a full scan, so a person has to confirm it."), name, h("div", null, go)));
+    show("confirm", h("form", { class: "mini", onsubmit: (e) => { e.preventDefault(); if (!go.disabled) verify(target); } }, h("p", null, "This check uses the intrusive tools of a full scan, so a person has to confirm it."), name, h("div", null, go)));
   };
   const key = `steps:${target}:${i.id}`, ticked = new Set(JSON.parse(sessionStorage.getItem(key) || "[]"));
+  const tick = (n, box) => {
+    box.checked ? ticked.add(n) : ticked.delete(n);
+    sessionStorage.setItem(key, JSON.stringify([...ticked]));
+    if (box.checked && ticked.size === p.steps.length) beckon(box.closest(".inside").querySelector(".btn.main")); // all done, so prove it
+  };
   const check = i.last_check && CHECKED[i.last_check.result];
   return h("div", { class: "inside" },
     p.risk ? h("p", null, p.risk) : null,
     trail(i.path, domains),
     closed ? null : h("ol", { class: "steps" }, (p.steps || []).map((s, n) => h("li", null, h("label", null,
-      h("input", { type: "checkbox", checked: ticked.has(n), onchange: (e) => { e.target.checked ? ticked.add(n) : ticked.delete(n); sessionStorage.setItem(key, JSON.stringify([...ticked])); } }), h("span", null, s))))),
+      h("input", { type: "checkbox", checked: ticked.has(n), onchange: (e) => tick(n, e.target) }), h("span", null, h("span", { class: "strike" }, s)))))),
     check ? h("div", { class: `state ${check[0]}`, tip: i.last_check.detail }, `${check[1]}, ${ago(i.last_check.at)}`) : null,
     i.status === "accepted" ? h("div", { class: "state", tip: i.reason }, `Accepted until ${day(i.accepted_until)}`) : null,
     i.status === "unseen" ? h("div", { class: "state warn", tip: "The last scan didn't reach this place, so it may still be there." }, "Not seen lately, not proven fixed") : null,
@@ -112,7 +128,7 @@ function inside(i, { target, domains, busy, supplier, refresh, closed, p }) {
         i.last_check?.result === "unreachable" ? h("button", { class: "link", onclick: () => act({ action: "close", reason: "Shut down" }, "Marked as shut down") }, "It was shut down") : null,
         h("button", { class: "link", onclick: accept, tip: "Live with this risk until a date" }, "Accept"),
       ],
-      h("button", { class: "link", tip: "Copy as a ticket", onclick: () => copy(ticket(i), "Ticket copied") }, "Copy")),
+      h("button", { class: "link", tip: "Copy as a ticket", "aria-live": "polite", onclick: (e) => copy(ticket(i), e.currentTarget) }, "Copy")),
     extra,
     h("div", { class: "meta" },
       h("span", { tip: `Last seen ${ago(i.last_seen)}` }, `Found ${ago(i.first_seen)}`),

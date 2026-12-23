@@ -56,3 +56,9 @@ def test_every_color_is_set_in_both_themes():
 def test_syntax(path):
     done = subprocess.run(["node", "--input-type=module", "--check"], input=path.read_text(), capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+def test_all_motion_respects_the_system_setting():
+    assert [s.name for s in SCRIPTS if ".animate(" in s.read_text()] == ["motion.js"]
+    calm = STYLE.split("prefers-reduced-motion: reduce")[1]
+    assert "animation: none !important" in calm and "transition: none !important" in calm

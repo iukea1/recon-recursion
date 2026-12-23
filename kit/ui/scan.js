@@ -1,5 +1,6 @@
 // Starting a scan, and watching it find things.
 
+import { beckon, land, refuse } from "./motion.js";
 import { dialog, fill, h, icon, toast } from "./ui.js";
 
 const ABOUT = { passive: "Public sources and DNS", standard: "Also visits websites and takes screenshots", full: "Also scans ports and tests for vulnerabilities" };
@@ -16,7 +17,11 @@ export function scanDialog(target, profiles, preset, start) {
   const body = h("div", { class: "sheet" }), box = dialog("", body);
   const paint = () => {
     const p = profiles.find((x) => x.name === choice) || profiles[0], loud = p.intensity === "full";
-    const typed = h("input", { type: "text", placeholder: `Type ${target.name} to confirm`, "aria-label": `Type ${target.name} to confirm`, autocomplete: "off", spellcheck: "false", oninput: () => (button.disabled = !!closed || typed.value.trim() !== target.name) });
+    const typed = h("input", { type: "text", placeholder: `Type ${target.name} to confirm`, "aria-label": `Type ${target.name} to confirm`, autocomplete: "off", spellcheck: "false", oninput: () => {
+      const ready = !closed && typed.value.trim() === target.name;
+      if (ready && button.disabled) beckon(button);
+      button.disabled = !ready;
+    } });
     const button = h("button", { class: "btn main", disabled: !!closed || loud, onclick: async () => {
       button.disabled = true;
       try {
@@ -25,6 +30,7 @@ export function scanDialog(target, profiles, preset, start) {
       } catch (e) {
         toast(e.message, "bad");
         button.disabled = false;
+        refuse(button);
       }
     } }, "Start scan");
     const card = (x) => {
@@ -41,7 +47,7 @@ export function scanDialog(target, profiles, preset, start) {
       loud ? typed : null,
       closed ? h("div", { class: "state warn" }, closed) : null,
       h("div", { class: "tools" }, h("span", { class: "grow soft", tip: () => h("div", null, target.targets.join(", ")) }, `Allowed by ${target.granted_by.split(",")[0]} until ${target.expires}`), button));
-    if (loud) typed.focus();
+    loud ? typed.focus() : body.querySelector('[aria-pressed="true"]')?.focus();
   };
   paint();
 }
@@ -58,7 +64,12 @@ export function liveSheet(job, { stop, onclose }) {
     last, feed, h("div", null, end)), { onclose });
   return {
     update(j) {
-      for (const k in nums) nums[k].textContent = j.found?.[k] || 0;
+      for (const k in nums) {
+        const n = String(j.found?.[k] || 0);
+        if (nums[k].textContent === n) continue;
+        nums[k].textContent = n;
+        land(nums[k]);
+      }
       last.textContent = j.status === "running" ? j.last || "" : { done: "Finished", failed: j.error || "Failed", stopped: "Stopped" }[j.status];
       if (j.status !== "running") { end.remove(); box.querySelector(".pulse")?.remove(); }
     },

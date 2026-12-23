@@ -398,7 +398,7 @@ Every profile can be started from here. `full`, and any other profile that is as
 | `POST /api/issue/<target>/<id>` | `accept`, `reopen`, `assign`, `note`, `close` |
 | `POST /api/stop`, `/api/resume` | Emergency stop |
 
-**The browser code** in `kit/ui/` is plain JavaScript modules and one stylesheet, with no build step: `app.js` (navigation and state), `map.js` (the canvas), `issue.js` (an issue card), `views.js` (assets, changes, report), `scan.js` (starting and watching), `ui.js` (small helpers). The look follows nautical charts: flat depth tints, ruled lines, and magenta for routes and notes. Colors are variables at the top of `style.css`, one set per theme.
+**The browser code** in `kit/ui/` is plain JavaScript modules and one stylesheet, with no build step: `app.js` (navigation and state), `map.js` (the canvas), `issue.js` (an issue card), `views.js` (assets, changes, report), `scan.js` (starting and watching), `ui.js` (small helpers), `motion.js` (how things move). The look follows nautical charts: flat depth tints, ruled lines, and magenta for routes and notes. Things have weight: what opens comes out of what you pressed, and what closes drops back there. Colors are variables at the top of `style.css`, one set per theme.
 
 ## Report and exports
 

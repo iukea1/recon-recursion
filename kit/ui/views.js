@@ -2,6 +2,7 @@
 
 import { exportLinks } from "./app.js";
 import { trail } from "./issue.js";
+import { rearrange, underline } from "./motion.js";
 import { ago, counter, day, dialog, fill, h, icon, plural, scoreMark, svg } from "./ui.js";
 
 const shot = (src, alt = "") => h("img", { src, alt, loading: "lazy", decoding: "async" });
@@ -15,27 +16,29 @@ export function assetsView(s, { openIssue }) {
   const retire = new Map(s.retire.map((r) => [r.host, r]));
   const filters = [["all", "All", () => true], ["issues", "Exposed", (a) => a.open_issues], ["new", "New", (a) => a.new], ["retire", "Could be shut down", (a) => retire.has(a.host)]];
   const grid = h("div", { class: "grid" }), chips = h("div", { class: "filters" }), more = h("div");
+  const made = new Map(); // kept, so that pictures don't load again and cards can slide
   let shown = 48;
   const list = () => s.assets.filter(filters.find(([f]) => f === keep.filter)[2]).filter((a) => !keep.query || `${a.host} ${a.ips} ${a.tech.map((t) => t.name)} ${a.sites.map((x) => x.title)}`.toLowerCase().includes(keep.query))
     .sort((a, b) => b.top_score - a.top_score || !!b.sites[0]?.screenshot - !!a.sites[0]?.screenshot || a.host.localeCompare(b.host));
   const paint = () => {
     const all = list();
     fill(chips, ...filters.map(([f, label, test]) => [f, label, s.assets.filter(test).length]).filter(([f, , n]) => n || f === "all").map(([f, label, n]) => h("button", { "aria-pressed": String(keep.filter === f), onclick: () => { keep.filter = f; shown = 48; paint(); } }, label, h("span", { class: "num" }, n))));
-    fill(grid, ...all.slice(0, shown).map((a) => {
+    underline("assets", chips.querySelector('[aria-pressed="true"]'));
+    const card = (a) => {
       const site = a.sites.find((x) => x.screenshot) || a.sites[0], old = retire.get(a.host);
       return h("button", { class: "asset", onclick: () => assetSheet(s, a.host, { openIssue }) },
         h("div", { class: "shot" }, site?.screenshot ? shot(site.screenshot) : h("span", { class: "soft" }, "No website"), a.open_issues ? scoreMark(a.top_score) : null),
         h("div", { class: "host cut" }, a.host),
         h("div", { class: "soft cut" }, [a.new && "New", old && (RETIRE[old.kind] || "Unused"), ...a.tech.slice(0, 2).map((t) => t.name), !a.tech.length && a.ports.length && plural(a.ports.length, "open port")].filter(Boolean).join(", ")));
-    }));
-    if (!all.length) fill(grid, h("div", { class: "empty" }, "No match"));
+    };
+    rearrange(grid, () => fill(grid, all.slice(0, shown).map((a) => made.get(a.host) || made.set(a.host, card(a)).get(a.host)), all.length ? null : h("div", { class: "empty" }, "No match")));
     fill(more, ...(all.length > shown ? [h("button", { class: "btn", onclick: () => { shown += 96; paint(); } }, `Show more (${all.length - shown})`)] : []));
   };
   paint();
   return h("div", { class: "wrap" }, h("div", { class: "tools" }, chips, h("span", { class: "grow" }), h("input", { type: "search", placeholder: "Host, address, software", value: keep.query, "aria-label": "Filter assets", oninput: (e) => { keep.query = e.target.value.trim().toLowerCase(); shown = 48; paint(); } })), grid, more);
 }
 
-export function assetSheet(s, host, { openIssue }) {
+export function assetSheet(s, host, { openIssue, onclose }) {
   const a = s.assets.find((x) => x.host === host);
   if (!a) return;
   const site = a.sites.find((x) => x.screenshot), old = s.retire.find((r) => r.host === host);
@@ -44,11 +47,11 @@ export function assetSheet(s, host, { openIssue }) {
     h("header", null, h("h2", { class: "grow host" }, a.host), h("button", { class: "btn square", "aria-label": "Close", onclick: () => box.dismiss() }, icon("close"))),
     site?.screenshot ? h("div", { class: "shot" }, shot(site.screenshot, `Screenshot of ${site.url}`)) : null,
     old ? h("div", { class: "state warn" }, old.reason) : null,
-    issues.length ? h("div", { class: "rows" }, issues.map((i) => h("button", { class: "row", onclick: () => { box.dismiss(); openIssue(i.id); } }, scoreMark(i.score.value), h("span", { class: "grow cut" }, i.playbook?.title || i.name)))) : null,
+    issues.length ? h("div", { class: "rows" }, issues.map((i) => h("button", { class: "row", onclick: () => box.dismiss().then(() => openIssue(i.id)) }, scoreMark(i.score.value), h("span", { class: "grow cut" }, i.playbook?.title || i.name)))) : null,
     h("div", { class: "stack" }, h("h3", null, "Found through"), trail(a.path, s.target.targets)),
     a.tech.length ? h("div", { class: "stack" }, h("h3", null, "Runs"), h("p", null, a.tech.map((t) => `${t.name} ${t.version || ""}`.trim()).join(", "))) : null,
     h("div", { class: "meta" }, a.ips.slice(0, 4).map((ip) => h("span", null, ip)), a.ports.map((p) => h("span", null, `:${p}`))),
-    h("div", { class: "meta" }, h("span", null, `First seen ${ago(a.first_seen)}`), h("span", null, `Last seen ${ago(a.last_seen)}`))));
+    h("div", { class: "meta" }, h("span", null, `First seen ${ago(a.first_seen)}`), h("span", null, `Last seen ${ago(a.last_seen)}`))), { onclose });
 }
 
 // ---- changes ----
@@ -78,7 +81,7 @@ export function changesView(s, { openIssue }) {
 }
 
 function compare(v) {
-  const box = h("div", { class: "compare", vars: { "--at": "50%" } }, shot(v.before.src, "Before"), h("img", { class: "after", src: v.after.src, alt: "After" }),
+  const box = h("div", { class: "compare", vars: { "--at": "50%" }, onpointerdown: () => box.classList.add("held") }, shot(v.before.src, "Before"), h("img", { class: "after", src: v.after.src, alt: "After" }),
     h("input", { type: "range", min: 0, max: 100, value: "50", "aria-label": "Compare before and after", oninput: (e) => box.style.setProperty("--at", `${e.target.value}%`) }), h("div", { class: "bar" }));
   return h("article", { class: "stack" }, h("div", { class: "tools" }, h("h3", { class: "grow host cut" }, v.host), h("span", { tabindex: 0, class: v.kind === "changed" ? "soft" : "hot", tip: v.summary }, LOOKS[v.kind] || "Changed")), box);
 }
@@ -118,7 +121,7 @@ function chart(trend) {
   const pic = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": `Open exposures went from ${trend[0].open} to ${trend.at(-1).open}` },
     svg("line", { class: "base", x1: L, x2: W, y1: y(0), y2: y(0) }), svg("line", { class: "base", x1: L, x2: W, y1: y(top), y2: y(top), "stroke-dasharray": "3 5" }),
     svg("text", { x: 0, y: y(top) + 4 }, top), svg("text", { x: 0, y: y(0) + 4 }, 0),
-    svg("path", { class: "area", d: `${line}L${x(trend.length - 1)} ${y(0)}L${x(0)} ${y(0)}Z` }), svg("path", { class: "stroke", d: line }));
+    svg("path", { class: "area", d: `${line}L${x(trend.length - 1)} ${y(0)}L${x(0)} ${y(0)}Z` }), svg("path", { class: "stroke", d: line, pathLength: 1 }));
   trend.forEach((t, n) => {
     const point = svg("circle", { class: "point", cx: x(n), cy: y(t.open), r: n === trend.length - 1 ? 6 : 4 });
     const zone = svg("rect", { x: x(n) - W / trend.length / 2, y: 0, width: W / trend.length, height: H, fill: "transparent", "data-tip": "" });

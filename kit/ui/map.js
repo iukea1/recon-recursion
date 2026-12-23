@@ -3,9 +3,10 @@
 // host they sit on. Drawn on a canvas so that hundreds of hosts stay smooth; the fix list
 // beside it carries the same information for keyboards and screen readers.
 
-import { calm, h, hideTip, level, plural, showTip } from "./ui.js";
+import { calm } from "./motion.js";
+import { h, hideTip, level, plural, showTip } from "./ui.js";
 
-const TAU = Math.PI * 2;
+const TAU = Math.PI * 2, STEP = 1000 / 60; // the physics runs at 60 steps a second on every screen
 
 export class ExposureMap {
   constructor(canvas, { onissue, onhost, onclear }) {
@@ -15,7 +16,10 @@ export class ExposureMap {
     this.view = { x: 0, y: 0, k: 1 };
     this.goal = null;
     this.path = new Set();
+    this.route = { ids: [], drawn: 0, out: false }; // from the domain to the selected thing
+    this.lens = { set: null, on: 0 }; // everything outside the set fades
     this.lit = null;
+    this.drift = null;
     this.ripples = [];
     this.scanning = false;
     this.pointers = new Map();
@@ -127,6 +131,7 @@ export class ExposureMap {
       n.y = calm() ? n.ty : n.old ? n.old.y : from?.y ?? 0;
       n.vx = n.vy = 0;
       n.grow = n.old || calm() ? 1 : 0;
+      n.swell = n.old?.swell || 0;
       n.wait = n.old ? 0 : (n.depth ?? (next.get(n.onHost)?.depth || 0) + 1) * 130 + (this.hash(n.id) % 160);
       delete n.old;
     }
@@ -153,6 +158,7 @@ export class ExposureMap {
   // ---- selection: light the way from the center to the thing ----
 
   select(id, move = true) {
+    const last = this.selected;
     this.selected = id && this.nodes.has(id) ? id : null;
     this.path = new Set();
     let at = this.nodes.get(this.selected);
@@ -160,6 +166,8 @@ export class ExposureMap {
       this.path.add(at.id);
       at = this.nodes.get(at.onHost || at.up);
     }
+    if (this.selected) this.route = { ids: [...this.path].reverse(), drawn: last === this.selected ? this.route.drawn : 0, out: false };
+    else this.route.out = true;
     if (this.selected && move) this.frameNodes([...this.path].map((p) => this.nodes.get(p)));
     this.wake();
   }
@@ -167,6 +175,15 @@ export class ExposureMap {
   highlight(hosts) {
     this.lit = hosts?.length ? new Set([...this.nodes.values()].filter((n) => hosts.includes(n.label)).map((n) => n.id)) : null;
     if (this.lit?.size) this.frameNodes([...this.lit].map((i) => this.nodes.get(i)));
+    this.wake();
+  }
+
+  // Something landed here: it swells, wobbles and sends out a ring.
+  thud(name) {
+    const n = this.nodes.get(name) || [...this.nodes.values()].find((x) => x.label === name);
+    if (!n || calm()) return;
+    n.hit = performance.now();
+    this.ripples.push({ x: n.x, y: n.y, at: n.hit });
     this.wake();
   }
 
@@ -190,6 +207,7 @@ export class ExposureMap {
     const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
     const w = this.w, top = w < 600 ? 44 : 0, hgt = this.h - top; // the headline covers the top of a small map
     const k = Math.max(0.12, Math.min(most, w / (x1 - x0), hgt / (y1 - y0)));
+    this.drift = null;
     this.goal = { k, x: w / 2 - ((x0 + x1) / 2) * k, y: top + hgt / 2 - ((y0 + y1) / 2) * k };
     if (!animate || calm()) {
       this.view = this.goal;
@@ -204,6 +222,8 @@ export class ExposureMap {
 
   zoom(factor, cx = this.w / 2, cy = this.h / 2, animate = true) {
     const from = this.goal || this.view, k = Math.max(0.1, Math.min(5, from.k * factor));
+    if (k === from.k) return false;
+    this.drift = null;
     const to = { k, x: cx - ((cx - from.x) * k) / from.k, y: cy - ((cy - from.y) * k) / from.k };
     if (animate && !calm()) this.goal = to;
     else {
@@ -211,11 +231,20 @@ export class ExposureMap {
       this.goal = null;
     }
     this.wake();
+    return true;
+  }
+
+  // The map keeps going after a throw, but comes back when it would leave the screen.
+  settle() {
+    const { x, y, k } = this.view, edge = 60, reach = Math.max(0, (this.radii.at(-1) || 0) * k - Math.min(this.w, this.h) / 2);
+    const to = { k, x: Math.max(edge - reach, Math.min(this.w - edge + reach, x)), y: Math.max(edge - reach, Math.min(this.h - edge + reach, y)) };
+    if (to.x !== x || to.y !== y) this.goal = to;
   }
 
   // ---- live scan ----
 
   setScanning(on) {
+    if (on && !this.scanning) for (const n of this.nodes.values()) if (n.kind === "root") this.thud(n.id);
     this.scanning = on;
     this.wake();
   }
@@ -233,8 +262,12 @@ export class ExposureMap {
 
   listen() {
     const el = this.canvas, at = (e) => [e.offsetX, e.offsetY];
-    let moved = 0;
+    let moved = 0, speed = [0, 0], last = 0;
     el.addEventListener("pointerdown", (e) => {
+      this.drift = this.goal = null;
+      this.held = this.hit(...at(e));
+      speed = [0, 0];
+      this.wake();
       el.setPointerCapture(e.pointerId);
       this.pointers.set(e.pointerId, at(e));
       moved = 0;
@@ -250,16 +283,25 @@ export class ExposureMap {
       } else {
         this.goal = null;
         this.view = { ...this.view, x: this.view.x + x - old[0], y: this.view.y + y - old[1] };
+        const now = performance.now(), share = STEP / Math.max(1, now - last);
+        speed = [x - old[0], y - old[1]].map((d, n) => speed[n] * 0.6 + d * Math.min(1, share) * 0.4);
+        last = now;
       }
       moved += Math.abs(x - old[0]) + Math.abs(y - old[1]);
       this.pointers.set(e.pointerId, [x, y]);
-      if (moved > 5) el.classList.add("grabbing");
+      if (moved > 5) { el.classList.add("grabbing"); this.held = null; }
       this.wake();
     });
     const up = (e) => {
       if (!this.pointers.delete(e.pointerId)) return;
       el.classList.remove("grabbing");
-      if (moved > 5 || e.type === "pointercancel") return;
+      this.held = null;
+      this.wake();
+      if (moved > 5 || e.type === "pointercancel") {
+        if (!calm() && performance.now() - last < 60 && Math.hypot(...speed) > 1.5) this.drift = speed;
+        else this.settle();
+        return;
+      }
       const node = this.hit(...at(e));
       if (!node) this.onclear?.();
       else if (node.kind === "issue") this.onissue?.(node.issue_id || node.id);
@@ -314,12 +356,28 @@ export class ExposureMap {
   tick(now) {
     this.running = false;
     if (this.dead || !this.w) return;
+    const alone = !this.last || now - this.last > 100;
+    this.debt = Math.min(5 * STEP, alone ? STEP : (this.debt || 0) + now - this.last);
+    this.last = now;
+    let busy = this.debt < STEP;
+    for (; this.debt >= STEP - 0.1; this.debt -= STEP) busy = this.step(now);
+    this.ripples = this.ripples.filter((r) => now - r.at < 1500);
+    this.draw(now);
+    const alive = !calm() && (this.scanning || this.selected || this.ripples.length || this.issueNodes?.some((i) => i.new));
+    if ((busy || alive) && !document.hidden) this.wake();
+    else this.last = 0;
+  }
+
+  step(now) {
     let busy = false;
     for (const n of this.nodes.values()) {
       if (now - this.born < n.wait) {
         busy = true;
         continue;
       }
+      const size = n === this.held ? -0.25 : n === this.hover || n.id === this.selected ? 0.35 : 0;
+      n.swell = calm() ? size : n.swell + (size - n.swell) * 0.28;
+      if (Math.abs(size - n.swell) > 0.01) busy = true;
       if (n.grow < 1) n.grow = Math.min(1, n.grow + 0.055);
       n.vx = (n.vx + (n.tx - n.x) * 0.055) * 0.76;
       n.vy = (n.vy + (n.ty - n.y) * 0.055) * 0.76;
@@ -332,11 +390,30 @@ export class ExposureMap {
       this.view = { x: v.x + (g.x - v.x) * t, y: v.y + (g.y - v.y) * t, k: v.k + (g.k - v.k) * t };
       if (Math.abs(g.x - v.x) + Math.abs(g.y - v.y) < 0.4 && Math.abs(g.k - v.k) < 0.002) this.goal = null;
       busy = true;
+    } else if (this.drift) {
+      const [dx, dy] = this.drift;
+      this.view = { ...this.view, x: this.view.x + dx, y: this.view.y + dy };
+      this.drift = Math.hypot(dx, dy) > 0.3 ? [dx * 0.94, dy * 0.94] : null;
+      if (!this.drift) this.settle();
+      busy = true;
     }
-    this.ripples = this.ripples.filter((r) => now - r.at < 1500);
-    this.draw(now);
-    const alive = !calm() && (this.scanning || this.selected || this.ripples.length || this.issueNodes?.some((i) => i.new));
-    if ((busy || alive) && !document.hidden) this.wake();
+
+    // The route runs out to the selected thing, and is pulled back when it closes.
+    const { route, lens } = this, before = route.drawn;
+    if (route.out) route.drawn = Math.max(0, calm() ? 0 : route.drawn - 0.03 - (1 - route.drawn) * 0.12);
+    else route.drawn = Math.min(1, calm() ? 1 : route.drawn + 0.012 + (1 - route.drawn) * 0.075);
+    if (route.drawn !== before) {
+      busy = true;
+      if (route.drawn === 1) this.thud(this.selected);
+      if (!route.drawn) {
+        this.thud(route.ids[0]);
+        route.ids = [];
+      }
+    }
+    const focus = this.path.size ? this.path : this.lit, on = focus ? 1 : 0;
+    if (focus) lens.set = focus;
+    lens.on = calm() || Math.abs(on - lens.on) < 0.01 ? on : lens.on + (on - lens.on) * 0.14;
+    return busy || lens.on !== on;
   }
 
   draw(now) {
@@ -345,7 +422,8 @@ export class ExposureMap {
     ctx.clearRect(0, 0, this.w, this.h);
     const X = (n) => n.x * k + x, Y = (n) => n.y * k + y;
     const focus = this.path.size ? this.path : this.lit;
-    const dim = (id) => (focus && !focus.has(id) ? 0.22 : 1);
+    const dim = (id) => (this.lens.set?.has(id) ? 1 : 1 - 0.78 * this.lens.on);
+    const swell = (n) => 1 + n.swell + (n.hit && now - n.hit < 700 ? 0.7 * Math.exp((n.hit - now) / 150) * Math.cos((now - n.hit) / 55) : 0);
 
     // depth: each step away from the domain is deeper water
     const far = (this.radii || []).length;
@@ -376,34 +454,35 @@ export class ExposureMap {
     }
 
     // links
-    const link = (from, to) => {
+    const link = (from, to, part = 1) => {
+      const mix = (a, b) => a + (b - a) * part;
       const mx = ((from.x + to.x) / 2) * 0.94, my = ((from.y + to.y) / 2) * 0.94;
+      const ax = mix(from.x, mx), ay = mix(from.y, my), end = { x: mix(ax, mix(mx, to.x)), y: mix(ay, mix(my, to.y)) };
       ctx.beginPath();
       ctx.moveTo(X(from), Y(from));
-      ctx.quadraticCurveTo(mx * k + x, my * k + y, X(to), Y(to));
+      ctx.quadraticCurveTo(ax * k + x, ay * k + y, X(end), Y(end));
       ctx.stroke();
     };
     for (const n of this.nodes.values()) {
       const from = this.nodes.get(n.up || n.onHost);
       if (!from || !n.grow || from.kind === "center") continue;
-      const on = this.path.has(n.id);
-      if (on) continue;
+      if (this.route.drawn === 1 && this.path.has(n.id)) continue;
       ctx.globalAlpha = 0.75 * n.grow * dim(n.id);
       ctx.strokeStyle = c.faint;
       ctx.lineWidth = 1;
       link(from, n);
     }
-    if (this.path.size > 1) {
+    const stops = this.route.ids.map((id) => this.nodes.get(id)).filter((n) => n && n.kind !== "center"), reach = this.route.drawn * (stops.length - 1);
+    const passed = new Set(stops.filter((_, i) => i <= reach).map((n) => n.id));
+    if (reach > 0) {
       ctx.lineCap = "round";
-      for (const id of this.path) {
-        const n = this.nodes.get(id), from = this.nodes.get(n.up || n.onHost);
-        if (!from || from.kind === "center") continue;
+      for (let i = 1; i < stops.length && i - 1 < reach; i++) {
         ctx.globalAlpha = 1;
         ctx.strokeStyle = c.route;
         ctx.lineWidth = 2.5;
         ctx.setLineDash([9, 6]);
         ctx.lineDashOffset = calm() ? 0 : -now / 45;
-        link(from, n);
+        link(stops[i - 1], stops[i], Math.min(1, reach - i + 1));
         ctx.setLineDash([]);
       }
     }
@@ -423,12 +502,12 @@ export class ExposureMap {
     const size = Math.max(0.6, Math.min(1.7, k ** 0.5));
     for (const n of this.nodes.values()) {
       if (n.kind === "center" || !n.grow) continue;
-      const px = X(n), py = Y(n), grow = n.grow * size, hot = n === this.hover || n.id === this.selected;
+      const px = X(n), py = Y(n), grow = n.grow * size * swell(n);
       if (px < -60 || py < -60 || px > this.w + 60 || py > this.h + 60) continue;
       ctx.globalAlpha = dim(n.id);
       if (n.kind === "issue") {
         // a hazard mark: a diamond, with a dotted danger line around new ones
-        const r = (5 + n.score / 17) * grow * (hot ? 1.3 : 1);
+        const r = (5 + n.score / 17) * grow;
         ctx.fillStyle = c[level(n.score)];
         ctx.strokeStyle = c.bg;
         ctx.lineWidth = 1.5;
@@ -452,7 +531,7 @@ export class ExposureMap {
         }
         continue;
       }
-      const root = n.kind === "root", on = this.path.has(n.id) || hot, r = (root ? 8 : 3.4) * grow * (hot ? 1.3 : 1);
+      const root = n.kind === "root", on = passed.has(n.id) || n === this.hover, r = Math.max(0, (root ? 8 : 3.4) * grow);
       ctx.fillStyle = root || !on ? c.ink : c.route;
       ctx.beginPath();
       ctx.arc(px, py, r, 0, TAU);
