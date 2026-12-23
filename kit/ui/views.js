@@ -1,0 +1,131 @@
+// Assets, changes and the report.
+
+import { exportLinks } from "./app.js";
+import { trail } from "./issue.js";
+import { ago, counter, day, dialog, fill, h, icon, plural, scoreMark, svg } from "./ui.js";
+
+const shot = (src, alt = "") => h("img", { src, alt, loading: "lazy", decoding: "async" });
+const RETIRE = { parked: "Parked", broken: "Broken", "default-page": "Default page", "dead-dns": "Points nowhere", stale: "Looks abandoned" };
+
+// ---- assets ----
+
+const keep = { query: "", filter: "all" };
+
+export function assetsView(s, { openIssue }) {
+  const retire = new Map(s.retire.map((r) => [r.host, r]));
+  const filters = [["all", "All", () => true], ["issues", "Exposed", (a) => a.open_issues], ["new", "New", (a) => a.new], ["retire", "Could be shut down", (a) => retire.has(a.host)]];
+  const grid = h("div", { class: "grid" }), chips = h("div", { class: "filters" }), more = h("div");
+  let shown = 48;
+  const list = () => s.assets.filter(filters.find(([f]) => f === keep.filter)[2]).filter((a) => !keep.query || `${a.host} ${a.ips} ${a.tech.map((t) => t.name)} ${a.sites.map((x) => x.title)}`.toLowerCase().includes(keep.query))
+    .sort((a, b) => b.top_score - a.top_score || !!b.sites[0]?.screenshot - !!a.sites[0]?.screenshot || a.host.localeCompare(b.host));
+  const paint = () => {
+    const all = list();
+    fill(chips, ...filters.map(([f, label, test]) => [f, label, s.assets.filter(test).length]).filter(([f, , n]) => n || f === "all").map(([f, label, n]) => h("button", { "aria-pressed": String(keep.filter === f), onclick: () => { keep.filter = f; shown = 48; paint(); } }, label, h("span", { class: "num" }, n))));
+    fill(grid, ...all.slice(0, shown).map((a) => {
+      const site = a.sites.find((x) => x.screenshot) || a.sites[0], old = retire.get(a.host);
+      return h("button", { class: "asset", onclick: () => assetSheet(s, a.host, { openIssue }) },
+        h("div", { class: "shot" }, site?.screenshot ? shot(site.screenshot) : h("span", { class: "soft" }, "No website"), a.open_issues ? scoreMark(a.top_score) : null),
+        h("div", { class: "host cut" }, a.host),
+        h("div", { class: "soft cut" }, [a.new && "New", old && (RETIRE[old.kind] || "Unused"), ...a.tech.slice(0, 2).map((t) => t.name), !a.tech.length && a.ports.length && plural(a.ports.length, "open port")].filter(Boolean).join(", ")));
+    }));
+    if (!all.length) fill(grid, h("div", { class: "empty" }, "No match"));
+    fill(more, ...(all.length > shown ? [h("button", { class: "btn", onclick: () => { shown += 96; paint(); } }, `Show more (${all.length - shown})`)] : []));
+  };
+  paint();
+  return h("div", { class: "wrap" }, h("div", { class: "tools" }, chips, h("span", { class: "grow" }), h("input", { type: "search", placeholder: "Host, address, software", value: keep.query, "aria-label": "Filter assets", oninput: (e) => { keep.query = e.target.value.trim().toLowerCase(); shown = 48; paint(); } })), grid, more);
+}
+
+export function assetSheet(s, host, { openIssue }) {
+  const a = s.assets.find((x) => x.host === host);
+  if (!a) return;
+  const site = a.sites.find((x) => x.screenshot), old = s.retire.find((r) => r.host === host);
+  const issues = s.issues.filter((i) => i.host === host && (i.status === "open" || i.status === "unseen"));
+  const box = dialog("side", h("div", { class: "sheet" },
+    h("header", null, h("h2", { class: "grow host" }, a.host), h("button", { class: "btn square", "aria-label": "Close", onclick: () => box.dismiss() }, icon("close"))),
+    site?.screenshot ? h("div", { class: "shot" }, shot(site.screenshot, `Screenshot of ${site.url}`)) : null,
+    old ? h("div", { class: "state warn" }, old.reason) : null,
+    issues.length ? h("div", { class: "rows" }, issues.map((i) => h("button", { class: "row", onclick: () => { box.dismiss(); openIssue(i.id); } }, scoreMark(i.score.value), h("span", { class: "grow cut" }, i.playbook?.title || i.name)))) : null,
+    h("div", { class: "stack" }, h("h3", null, "Found through"), trail(a.path, s.target.targets)),
+    a.tech.length ? h("div", { class: "stack" }, h("h3", null, "Runs"), h("p", null, a.tech.map((t) => `${t.name} ${t.version || ""}`.trim()).join(", "))) : null,
+    h("div", { class: "meta" }, a.ips.slice(0, 4).map((ip) => h("span", null, ip)), a.ports.map((p) => h("span", null, `:${p}`))),
+    h("div", { class: "meta" }, h("span", null, `First seen ${ago(a.first_seen)}`), h("span", null, `Last seen ${ago(a.last_seen)}`))));
+}
+
+// ---- changes ----
+
+const LOOKS = { "new-login": "New login page", changed: "Looks different", "defaced?": "Possibly defaced" };
+
+export function changesView(s, { openIssue }) {
+  const c = s.changes, rows = [["hosts", "Host"], ["ports", "Port"], ["findings", "Exposure"]];
+  const side = (what, title, cls) => {
+    const all = rows.flatMap(([k, i]) => (what[k] || []).map((v) => [v, i]));
+    const list = h("div", { class: "rows" });
+    const paint = (n) => fill(list, ...all.slice(0, n).map(([v, i]) => {
+      const issue = i === "Exposure" ? v : null;
+      const text = [h("span", { class: "kind" }, i), issue ? h("span", { class: "grow cut" }, issue.title, h("span", { class: "host soft" }, issue.host)) : h("span", { class: "grow host cut" }, v)];
+      return issue ? h("button", { class: `row ${cls}`, onclick: () => openIssue(issue.id) }, text) : h("div", { class: `row ${cls}` }, text);
+    }), ...(all.length > n ? [h("button", { class: "btn small", onclick: () => paint(1e4) }, `Show all ${all.length}`)] : []));
+    paint(8);
+    return h("section", { class: "stack" }, h("h2", null, counter(title, all.length), ` ${title}`), all.length ? list : h("p", { class: "soft" }, "Nothing"));
+  };
+  return h("div", { class: "wrap" },
+    s.visual.length ? h("section", { class: "duo" }, s.visual.map(compare)) : null,
+    h("div", { class: "duo" }, side(c.new || {}, "appeared", "add"), side(c.gone || {}, "no longer seen", "gone")),
+    h("section", { class: "stack" }, h("h2", null, "Scans"), h("div", { class: "rows" }, s.scans.slice(0, 30).map((x) => h("div", { class: "row" },
+      h("span", { class: "grow" }, day(x.at), h("span", { class: "soft" }, `  ${x.profile}`)),
+      x.health.ok ? null : h("span", { class: "warn", tabindex: 0, tip: () => h("div", null, x.health.blind.map((b) => h("div", null, b))) }, "Blind spot"),
+      h("span", { class: "soft num" }, plural(x.hosts, "host")), h("span", { class: "soft num" }, `${x.issues_open} open`))))));
+}
+
+function compare(v) {
+  const box = h("div", { class: "compare", vars: { "--at": "50%" } }, shot(v.before.src, "Before"), h("img", { class: "after", src: v.after.src, alt: "After" }),
+    h("input", { type: "range", min: 0, max: 100, value: "50", "aria-label": "Compare before and after", oninput: (e) => box.style.setProperty("--at", `${e.target.value}%`) }), h("div", { class: "bar" }));
+  return h("article", { class: "stack" }, h("div", { class: "tools" }, h("h3", { class: "grow host cut" }, v.host), h("span", { tabindex: 0, class: v.kind === "changed" ? "soft" : "hot", tip: v.summary }, LOOKS[v.kind] || "Changed")), box);
+}
+
+// ---- report ----
+
+export function reportView(s, { openIssue }) {
+  const open = s.issues.filter((i) => i.status === "open" || i.status === "unseen"), fixed = s.issues.filter((i) => i.status === "fixed");
+  // Fixes proven since the last scan count too, so that the chart ends where the list is.
+  const last = s.trend.at(-1), trend = last && last.open !== open.length ? [...s.trend, { at: new Date().toISOString(), open: open.length, new: 0, fixed: Math.max(0, last.open - open.length) }] : s.trend;
+  const urgent = open.filter((i) => i.score.value >= 80).length;
+  const line = (key, n, text, about) => h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { tabindex: about ? 0 : null, tip: about }, text)), h("b", null, n === null ? "–" : counter(`r-${key}`, n)));
+  return h("div", { class: "wrap" },
+    h("div", { class: "tools" }, h("h1", { class: "grow" }, finding(trend, open.length)), h("div", { class: "acts" }, exportLinks().map((a, n) => (a.classList.add(...(n ? ["link"] : ["btn", "main"])), a)))),
+    h("div", { class: "lead" }, chart(trend),
+      h("div", { class: "rows ledger" },
+        line("crit", urgent, "Urgent", "Priority 80 or higher"),
+        line("exploited", open.filter((i) => i.exploited).length, "Attacked in the wild", "On CISA's list of vulnerabilities attackers use"),
+        line("fixed", fixed.length, "Proven fixed", "A check after the fix found nothing"),
+        line("days", s.time_to_fix === null ? null : Math.round(s.time_to_fix), "Days to fix", "Median, from first seen to proven fixed"))),
+    h("div", { class: "duo" },
+      h("section", { class: "stack" }, h("h2", null, "Fix next"), h("div", { class: "rows" }, open.slice(0, 5).map((i) => h("button", { class: "row", onclick: () => openIssue(i.id) }, scoreMark(i.score.value, i.score.reasons), h("span", { class: "grow" }, h("div", { class: "cut" }, i.playbook?.title || i.name), h("div", { class: "soft cut" }, i.owner || i.playbook?.owner_hint || i.host)))))),
+      h("section", { class: "stack" }, h("h2", null, "Proven fixed"), fixed.length ? h("div", { class: "rows" }, fixed.slice(0, 5).map((i) => h("button", { class: "row add", onclick: () => openIssue(i.id) }, h("span", { class: "grow" }, h("div", { class: "cut" }, i.playbook?.title || i.name), h("div", { class: "host soft cut" }, i.host)), h("span", { class: "soft" }, ago(i.fixed_at))))) : h("p", { class: "soft" }, "Nothing yet"))));
+}
+
+function finding(trend, now) {
+  if (trend.length < 2) return `${plural(now, "exposure")} open`;
+  const then = trend[0], month = new Date(then.at).toLocaleDateString(undefined, { month: "long" });
+  return then.open === now ? `${plural(now, "exposure")} open, the same as in ${month}` : `Open exposures ${now > then.open ? "rose" : "fell"} from ${then.open} to ${now} since ${month}`;
+}
+
+function chart(trend) {
+  if (trend.length < 2) return h("p", { class: "soft" }, "Two scans are needed to draw a trend.");
+  const small = innerWidth < 780, W = small ? 400 : 820, H = small ? 220 : 300, L = 34, B = 30, top = Math.max(4, ...trend.map((t) => t.open)), x = (n) => L + 14 + (n / (trend.length - 1)) * (W - L - 40), y = (v) => H - B - (v / top) * (H - B - 34);
+  const line = trend.map((t, n) => `${n ? "L" : "M"}${x(n)} ${y(t.open)}`).join("");
+  const every = Math.ceil(trend.length / (small ? 3 : 5));
+  const pic = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": `Open exposures went from ${trend[0].open} to ${trend.at(-1).open}` },
+    svg("line", { class: "base", x1: L, x2: W, y1: y(0), y2: y(0) }), svg("line", { class: "base", x1: L, x2: W, y1: y(top), y2: y(top), "stroke-dasharray": "3 5" }),
+    svg("text", { x: 0, y: y(top) + 4 }, top), svg("text", { x: 0, y: y(0) + 4 }, 0),
+    svg("path", { class: "area", d: `${line}L${x(trend.length - 1)} ${y(0)}L${x(0)} ${y(0)}Z` }), svg("path", { class: "stroke", d: line }));
+  trend.forEach((t, n) => {
+    const point = svg("circle", { class: "point", cx: x(n), cy: y(t.open), r: n === trend.length - 1 ? 6 : 4 });
+    const zone = svg("rect", { x: x(n) - W / trend.length / 2, y: 0, width: W / trend.length, height: H, fill: "transparent", "data-tip": "" });
+    import("./ui.js").then((u) => u.tip(zone, () => h("div", { class: "why" }, h("strong", null, day(t.at)), h("div", null, "Open", h("b", null, t.open)), h("div", null, "New", h("b", null, t.new)), h("div", null, "Fixed", h("b", null, t.fixed)))));
+    if (n === trend.length - 1) pic.append(svg("text", { class: "last", x: x(n), y: y(t.open) - 14, "text-anchor": "end" }, `${t.open} open`));
+    pic.append(point, zone);
+    if (n === trend.length - 1 || (n % every === 0 && x(trend.length - 1) - x(n) > 90 && day(t.at) !== day(trend.at(-1).at))) pic.append(svg("text", { x: x(n), y: H - 6, "text-anchor": n ? (n === trend.length - 1 ? "end" : "middle") : "start" }, new Date(t.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })));
+  });
+  return pic;
+}

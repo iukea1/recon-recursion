@@ -62,6 +62,17 @@ def test_only_like_with_like(tmp_path):
         diff.latest_pair(tmp_path, "a")
 
 
+def test_proof_of_fix_scans_are_left_out(tmp_path):
+    """They look at one place, so everything else would seem to have vanished."""
+    write(tmp_path, "a.standard.20260101-000000", event("DNS_NAME", "a.test"))
+    write(tmp_path, "a.standard.20260102-000000", event("DNS_NAME", "a.test"))
+    write(tmp_path, "a.verify-standard.20260103-000000")
+    write(tmp_path, "a.verify-standard.20260104-000000")
+    (old, _), (new, _) = diff.latest_pair(tmp_path, "a")
+    assert (old.name[-15:], new.name[-15:]) == ("20260101-000000", "20260102-000000")
+    assert diff.history(tmp_path, "a", "verify-standard") == []
+
+
 def test_no_scans(tmp_path):
     with pytest.raises(KitError, match="no finished scans"):
         diff.latest_pair(tmp_path / "absent", "a")

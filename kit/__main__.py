@@ -1,78 +1,50 @@
 """Command line. Usually started by bbot.sh inside the container."""
 
 import argparse
-import datetime as dt
 import json
 import os
-import subprocess
+import signal
 import sys
-import tempfile
 from pathlib import Path
 
-import yaml
-
-from . import PRESETS, KitError, check, diff, gate, keys, scope
-
-SCANS = Path(os.environ.get("RECON_SCANS", "~/.bbot/scans")).expanduser()
+from . import KitError, affected, check, diff, intel, keys, limits, model, report, scanner, scope, view, web
 
 
 def cmd_scan(args):
-    target = scope.load(args.target)
-    profile = PRESETS / f"{args.profile}.yml"
-    if Path(args.profile).name != args.profile or not profile.is_file():
-        available = ", ".join(sorted(p.stem for p in PRESETS.glob("*.yml")))
-        raise KitError(f"no profile '{args.profile}'. Available: {available}")
-
-    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    name = f"{target.name}.{args.profile}.{stamp}"
-    with tempfile.TemporaryDirectory() as tmp:
-        scope_preset = Path(tmp) / "scope.yml"
-        scope_preset.write_text(yaml.safe_dump(target.as_preset()))
-        chosen = [profile, PRESETS / "addons/reports.yml"]
-        chosen += [PRESETS / f"addons/{a}.yml" for a in ("alerts", "server") if getattr(args, a)]
-        # The scope preset goes last so that no other preset can override it.
-        bbot_args = ["-p", *map(str, chosen), str(scope_preset), "-n", name, "-o", str(SCANS)]
-        if os.environ.get("RECON_ENGINE") == "docker":
-            # Everything is in the image already. BBOT's install cache is keyed on the
-            # hostname, which Docker randomizes, so without this it reinstalls every time.
-            bbot_args.append("--no-deps")
-        bbot_args += args.bbot_args
-
-        baked = gate.resolve(bbot_args)
-        modules = gate.authorize(target, baked, name, sys.stdin.isatty())
-        _require_destinations(args, baked.config.get("modules", {}))
-        print(f"Target:     {', '.join(target.targets)}")
-        print(f"Excluded:   {', '.join(target.blacklist) or 'nothing'}")
-        print(f"Authorized: {target.granted_by}, until {target.expires} {target.reference}".rstrip())
-        print(f"Profile:    {args.profile} ({len(modules)} modules, {gate.intensity(modules)} intensity)", flush=True)
-        if args.dry_run:
-            print("Dry run: allowed, nothing was scanned.")
-            return 0
-        if sys.stdin.isatty() and not {"-y", "--yes"} & set(args.bbot_args):
-            _confirm()
-        try:
-            bbot = Path(sys.executable).with_name("bbot")  # the one the gate just consulted
-            # BBOT's own "press enter" prompt can stay invisible, which looks like a hang, so
-            # _confirm asks instead. --yes would also skip it, but it trusts custom modules too.
-            code = subprocess.run([str(bbot), *bbot_args], stdin=subprocess.DEVNULL).returncode
-        finally:
-            _give_back(SCANS / name)
-
-    scan_dir = SCANS / name
-    if code or not (scan_dir / "output.json").is_file() or not diff.load(scan_dir).finished:
-        raise KitError(f"scan {name} did not finish (BBOT exit code {code}); it will not be used for comparisons")
-    shown = Path(os.environ.get("RECON_SCANS_ON_HOST", SCANS)) / name
-    print(f"\nResults: {shown}/")
-    try:
-        (old, before), (new, after) = diff.latest_pair(SCANS, target.name, args.profile)
-    except KitError as e:
-        print(f"Changes: {e}")
+    at_terminal = sys.stdin.isatty()
+    options = {
+        "alerts": args.alerts,
+        "server": args.server,
+        "extra": args.bbot_args,
+        "present": at_terminal,
+    }
+    if args.dry_run:
+        scanner.run(args.target, args.profile, **options, dry_run=True)
         return 0
-    changes = diff.compare(before, after)
-    (new / "changes.md").write_text(diff.to_markdown(changes, old.name, new.name))
-    _give_back(new)
-    print(diff.to_text(changes, old.name, new.name))
+    say = _say
+    if at_terminal and not {"-y", "--yes"} & set(args.bbot_args):
+        say = _ask_first(lambda emit: scanner.run(args.target, args.profile, **options, dry_run=True, emit=emit))
+    result = scanner.run(args.target, args.profile, **options, emit=web.masked(say))
+    print(f"\nResults: {_on_host(result['dir'])}/")
     return 0
+
+
+def _ask_first(preview):
+    """Show what would run and wait for a person. Returns an emit that doesn't repeat it."""
+    shown = []
+
+    def show(line):
+        if not line.startswith("Dry run"):
+            shown.append(line)
+            print(line)
+
+    preview(show)
+    _confirm()
+    return lambda line: shown.remove(line) if line in shown else _say(line)
+
+
+def _say(line):
+    print(line, flush=True)
 
 
 def _confirm():
@@ -82,19 +54,94 @@ def _confirm():
         raise KitError("cancelled, nothing was scanned") from None
 
 
-def _require_destinations(args, options):
-    """BBOT would only notice these gaps after starting, and still exit with 0."""
-    if args.alerts and not options.get("slack", {}).get("webhook_url"):
-        raise KitError("--alerts needs modules.slack.webhook_url in custom_bbot/.config/secrets.yml")
-    if args.server and not options.get("webhook", {}).get("headers"):
-        raise KitError("--server needs modules.webhook.headers in custom_bbot/.config/secrets.yml (see server/compose.yml)")
+def _on_host(path):
+    """The path outside the container."""
+    return Path(os.environ.get("RECON_SCANS_ON_HOST", model.SCANS)) / Path(path).name
 
 
-def _give_back(path):
-    """Hand files written as root in the container to the user who started it."""
-    owner = os.environ.get("RECON_OWNER")
-    if owner and path.exists():
-        subprocess.run(["chown", "-R", owner, str(path)], check=False)
+def cmd_verify(args):
+    at_terminal = sys.stdin.isatty()
+    if at_terminal:
+        print(f"This checks one problem of '{args.target}' again, on the system where it was found.")
+        _confirm()
+    issue = scanner.verify(args.target, args.issue, present=at_terminal, emit=web.masked(_say))
+    check = issue["last_check"] or {}
+    what = _plain(f"{issue['name']} ({issue['place']})")
+    print(f"\n{what}: {check.get('result', 'inconclusive')}, now {issue['status']}")
+    if check.get("detail"):
+        print(f"  {check['detail']}")
+    return 0
+
+
+def cmd_issues(args):
+    issues = view.build(args.target)["issues"]
+    if not args.all:
+        issues = [i for i in issues if i["status"] in view.UNRESOLVED]
+    if args.json:
+        print(json.dumps(issues, indent=2))
+        return 0
+    for i in issues:
+        owner = f", {i['owner']}" if i["owner"] else ""
+        what = _plain(f"{i['name']} ({i['place']}){owner}")
+        print(f"  {i['score']['value']:3}  {i['id']}  {i['status']:8}  {what}")
+    print(f"{len(issues)} {'in total' if args.all else 'open'}")
+    return 0
+
+
+def _plain(text):
+    """Text from other people's servers, without the control characters that could drive a terminal."""
+    return "".join(c if c.isprintable() else " " for c in str(text))
+
+
+def cmd_affected(args):
+    scope.load(args.target)
+    found = affected.search(args.target, args.query)
+    if args.json:
+        print(json.dumps(found, indent=2))
+        return 0
+    for m in found["matches"]:
+        product = f"{m['name']} {m['version']}".strip()
+        print(f"  {m['certainty']:8}  {_plain(m['url'] or m['host'])}  {_plain(product)}  {_plain(m['why'])}")
+    print(f"{len(found['matches'])} matches for '{args.query}'. {found['note']}".rstrip())
+    return 0
+
+
+def cmd_report(args):
+    page = report.html(view.build(args.target))
+    if args.output == "-":
+        print(page, end="")
+        return 0
+    name = Path(args.output or f"{args.target}-report.html")
+    mounted = os.environ.get("RECON_OUT")  # the current folder, as the container sees it
+    if mounted and (name.is_absolute() or ".." in name.parts):
+        raise KitError("the report can only be saved below the current folder; use -o with a relative path")
+    path = Path(mounted or ".") / name
+    try:
+        path.write_text(page, encoding="utf-8")
+    except OSError as e:
+        raise KitError(f"can't write {name}: {e.strerror}") from None
+    scanner._give_back(path)
+    print(f"Report: {name}")
+    return 0
+
+
+def cmd_stop(args):
+    if args.target:
+        scope.load(args.target)
+    what = f"'{args.target}'" if args.target else "every target"
+    if args.command == "stop":
+        limits.stop(args.target)
+        print(f"Stopped {what}. Running scans end, and no new ones start until you run: resume")
+    else:
+        limits.resume(args.target)
+        print(f"Resumed {what}.")
+    return 0
+
+
+def cmd_intel(args):
+    intel.refresh()
+    print(f"Exploit lists are up to date ({intel.load().updated or 'nothing downloaded'}).")
+    return 0
 
 
 def cmd_check(args):
@@ -114,18 +161,19 @@ def cmd_check(args):
 
 
 def cmd_keys(args):
-    report = keys.report()
+    states = keys.report()
     if args.json:
-        print(json.dumps(report, indent=2))
+        print(json.dumps(states, indent=2))
         return 0
-    for module, state in report.items():
+    for module, state in states.items():
         print(f"  {state:12} {module}")
-    print(f"{list(report.values()).count('set')} of {len(report)} keys set. Add them in custom_bbot/.config/secrets.yml")
+    ready = list(states.values()).count("set")
+    print(f"{ready} of {len(states)} keys set. Add them in custom_bbot/.config/secrets.yml")
     return 0
 
 
 def cmd_diff(args):
-    (old, before), (new, after) = diff.latest_pair(SCANS, args.target, args.profile)
+    (old, before), (new, after) = diff.latest_pair(model.SCANS, args.target, args.profile)
     changes = diff.compare(before, after)
     if args.json:
         print(json.dumps({"old": old.name, "new": new.name, "changes": changes}, indent=2))
@@ -134,14 +182,20 @@ def cmd_diff(args):
     return 0
 
 
+def cmd_ui(args):
+    host, port, public = web.address()
+    return web.serve(host, port, args.demo, public)
+
+
 def parser():
-    p = argparse.ArgumentParser(prog="bbot.sh", description="Scoped, repeatable BBOT scans.")
+    about = "Scoped attack surface scans, and what to do about the results."
+    p = argparse.ArgumentParser(prog="bbot.sh", description=about)
     sub = p.add_subparsers(dest="command", required=True, metavar="command")
 
     s = sub.add_parser("scan", help="scan an authorized target", epilog="Anything after -- goes to BBOT unchanged.")
     s.add_argument("target", help="name of a scope file in targets/, without .yml")
     s.add_argument("profile", nargs="?", default="passive", help="preset name (default: passive)")
-    s.add_argument("--alerts", action="store_true", help="send findings to Slack")
+    s.add_argument("--alerts", action="store_true", help="send one summary of new issues to Slack")
     s.add_argument("--server", action="store_true", help="send results to BBOT Server")
     s.add_argument("--dry-run", action="store_true", help="run the authorization check only")
     s.set_defaults(run=cmd_scan)
@@ -154,7 +208,34 @@ def parser():
     d.add_argument("target")
     d.add_argument("profile", nargs="?", help="default: the profile of the latest scan")
     d.set_defaults(run=cmd_diff)
-    for command in (c, k, d):
+    i = sub.add_parser("issues", help="list what needs fixing, most urgent first")
+    i.add_argument("target")
+    i.add_argument("--all", action="store_true", help="include fixed and accepted issues")
+    i.set_defaults(run=cmd_issues)
+    v = sub.add_parser("verify", help="check again whether one issue is fixed")
+    v.add_argument("target")
+    v.add_argument("issue", help="its id, as shown by issues")
+    v.set_defaults(run=cmd_verify)
+    a = sub.add_parser("affected", help="find systems that run a product or are hit by a CVE")
+    a.add_argument("target")
+    a.add_argument("query", help="such as CVE-2024-3400 or nginx")
+    a.set_defaults(run=cmd_affected)
+    r = sub.add_parser("report", help="write a one-page report for management")
+    r.add_argument("target")
+    r.add_argument("-o", "--output", help="file name, or - for standard output (default: <target>-report.html)")
+    r.set_defaults(run=cmd_report)
+    for name, what in (("stop", "end running scans and refuse new ones"), ("resume", "allow scans again")):
+        t = sub.add_parser(name, help=what)
+        t.add_argument("target", nargs="?", help="default: every target")
+        t.set_defaults(run=cmd_stop)
+    n = sub.add_parser("intel", help="download the public lists of exploited vulnerabilities")
+    n.set_defaults(run=cmd_intel)
+    u = sub.add_parser("ui", help="open the results in your browser")
+    u.add_argument("--demo", action="store_true", help="show made-up data; nothing can be scanned")
+    u.set_defaults(run=cmd_ui)
+    demo = sub.add_parser("demo", help="same as ui --demo")
+    demo.set_defaults(run=cmd_ui, demo=True)
+    for command in (c, k, d, i, a):
         command.add_argument("--json", action="store_true", help="machine-readable output")
     return p
 
@@ -175,8 +256,13 @@ def main(argv=None):
         print("\nstopped; an unfinished scan is not used for comparisons", file=sys.stderr)
         return 130
     finally:
-        _give_back(Path("~/.config/bbot").expanduser())  # BBOT creates its config files on first use
+        scanner._give_back(Path("~/.config/bbot").expanduser())  # BBOT creates its config files on first use
+        scanner._give_back(model.STATE)
 
 
 if __name__ == "__main__":
+    # `docker stop`, systemd or a closed terminal end a scan in order, like Ctrl+C, so BBOT never runs on alone.
+    for name in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(name) is not signal.SIG_IGN:  # nohup
+            signal.signal(name, signal.default_int_handler)
     sys.exit(main())

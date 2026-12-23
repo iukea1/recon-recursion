@@ -5,6 +5,7 @@ secrets.yml
 scans/
 *.sqlite3
 debug.log
+*-report.html
 
 # Scope files name real targets. Only the example and the local lab are shared.
 targets/*

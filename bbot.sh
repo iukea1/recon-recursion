@@ -1,6 +1,6 @@
 #!/bin/bash
-# Scoped, repeatable BBOT scans. Needs only Docker; all logic is in kit/.
-# Usage: ./bbot.sh scan|check|keys|diff --help
+# Scoped, repeatable BBOT scans and a local page for the results. Needs only Docker; all logic is in kit/.
+# Usage: ./bbot.sh --help
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,7 +21,7 @@ fi
 
 image="${RECON_IMAGE:-blacklanternsecurity/bbot:$(cat "$root/.bbot-version")-full}"
 data="${RECON_DATA:-$root/custom_bbot}"
-mkdir -p "$data/.bbot/scans" "$data/.config"
+mkdir -p "$data/.bbot/scans" "$data/.config" "$data/state"
 
 options=(--rm)
 [ -t 0 ] && [ -t 1 ] && options+=(-it)
@@ -29,6 +29,11 @@ for arg in "$@"; do
     [ "$arg" = -- ] && break
     [ "$arg" = --server ] && options+=(--network recon-server)
 done
+port="${RECON_UI_PORT:-8808}"
+case "${1:-}" in
+    ui | demo) options+=(-p "127.0.0.1:$port:8808" -e RECON_UI_PORT="$port") ;; # never reachable from other machines
+    report) options+=(-v "$PWD:/out" -e RECON_OUT=/out) ;;
+esac
 # Extra docker options, split on spaces, e.g. RECON_DOCKER_ARGS="--network recon-lab"
 read -r -a extra <<<"${RECON_DOCKER_ARGS:-}"
 
@@ -41,6 +46,7 @@ exec docker run "${options[@]}" ${extra[@]+"${extra[@]}"} \
     -e PYTHONDONTWRITEBYTECODE=1 \
     -v "$data/.bbot/scans:/root/.bbot/scans" \
     -v "$data/.config:/root/.config/bbot" \
+    -v "$data/state:/root/.recon" \
     -v "$root/kit:/recon/kit:ro" \
     -v "$root/presets:/recon/presets:ro" \
     -v "$root/targets:/recon/targets:ro" \

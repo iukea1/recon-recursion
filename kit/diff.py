@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import KitError
 
+VERIFY = "verify-"  # profile prefix of proof-of-fix scans, which look at one place only
 KINDS = ("hosts", "ports", "findings")
 SCAN_DIR = re.compile(r"(?P<target>[a-z0-9][a-z0-9-]*)\.(?P<profile>[A-Za-z0-9_-]+)\.(?P<stamp>\d{8}-\d{6})")
 
@@ -26,6 +27,12 @@ def _finding(event):
     where = data.get("url") or data.get("host") or event.get("host") or "?"
     what = data.get("name") or data.get("description") or "finding"
     return f"[{data.get('severity', 'UNKNOWN')}] {what} ({where})"
+
+
+def in_scope(event):
+    """Neighbours don't count, except our own public bucket, which always lives on the cloud's domain."""
+    bucket = event.get("type") == "FINDING" and str(event.get("module") or "").startswith("bucket_")
+    return bucket or event.get("scope_distance", 0) == 0
 
 
 def load(scan_dir):
@@ -48,7 +55,7 @@ def load(scan_dir):
             if kind == "SCAN":
                 status = (event.get("data_json") or event.get("data") or {}).get("status")
                 results.finished = status == "FINISHED"
-            elif event.get("scope_distance", 0) != 0:
+            elif not in_scope(event):
                 continue
             elif kind == "DNS_NAME":
                 results.hosts.add(event["data"])
@@ -75,11 +82,13 @@ def is_empty(changes):
 
 
 def history(scans, target, profile=None):
-    """Finished scans of a target, oldest first, as [(dir, Results)]."""
+    """Finished regular scans of a target, oldest first, as [(dir, Results)]."""
     found = []
     for path in Path(scans).iterdir() if Path(scans).is_dir() else ():
         match = SCAN_DIR.fullmatch(path.name)
         if not match or match["target"] != target or (profile and match["profile"] != profile):
+            continue
+        if match["profile"].startswith(VERIFY):
             continue
         if (path / "output.json").is_file():
             results = load(path)

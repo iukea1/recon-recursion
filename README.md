@@ -1,96 +1,156 @@
-![recon-recursion: give it one domain and it finds subdomains, open ports, websites, exposed data, takeover risks and vulnerabilities, then shows what changed on the next scan](docs/images/hero.png)
+# recon-recursion
 
 [![check](https://github.com/iukea1/recon-recursion/actions/workflows/check.yml/badge.svg)](https://github.com/iukea1/recon-recursion/actions/workflows/check.yml)
 
-**recon-recursion maps an organization's attack surface from the outside, the way an attacker would see it.** Start with a domain you're allowed to test. It finds the hosts, websites and services behind it, points out what looks risky, and tells you what is new each time you scan again.
+**See everything your company exposes to the internet, where it came from, and how to close it.**
 
-Use it to:
+![A tour of the interface: opening an exposure, checking that it is fixed, comparing a website before and after, browsing assets and reading the report](docs/images/tour.gif)
 
-- **Find what you forgot.** Old staging servers, stray subdomains and storage buckets nobody remembers.
-- **Watch for changes.** Scan every night and read a short list of differences, not a full report.
-- **Start a penetration test or bug bounty** with a full map, inside a written scope.
+Give it a domain you're allowed to test. It finds the servers, websites and services behind that domain, the way an attacker would. Then it ranks what to fix first and remembers every exposure until a new scan proves that it's gone.
 
-It runs on [BBOT](https://github.com/blacklanternsecurity/bbot), an open-source scanner that works recursively: each thing it finds becomes a new lead to follow. This project adds safe scan profiles, scope enforcement and change tracking, all in Docker.
+It runs on your own machine, and your results stay there.
+
+## Try it in one minute
+
+You need [Docker](https://docs.docker.com/get-docker/). This opens a made-up company, so nothing gets scanned. The first start downloads about 1.1 GB.
+
+```bash
+git clone https://github.com/iukea1/recon-recursion.git
+cd recon-recursion
+./bbot.sh demo
+```
+
+Open the link it prints.
+
+## What you can do with it
+
+### Fix the right thing first
+
+The map puts your domain in the center. Each band outward is one more step an attacker takes to find something, and each diamond is an exposure. The list beside it gives every exposure a score from 0 to 100, based on how bad it is and whether attackers already use it.
+
+![The exposure map with a ranked list of what to fix first](docs/images/ui-map.png)
+
+### See where it came from and how to close it
+
+Open an exposure to draw the route that led to it. The card gives you the risk in one line and the steps to close it. Assign it, accept the risk until a date, or copy it as a ticket.
+
+![An open exposure: its path on the map, its risk and the steps to close it](docs/images/ui-issue.png)
+
+### Prove that it's fixed
+
+**Check if fixed** scans only that one spot again. An exposure counts as fixed when the place answered and the problem was gone. A server that doesn't answer is not proof.
+
+![An exposure marked as proven fixed after a new check](docs/images/ui-fixed.png)
+
+### Notice what changed
+
+Every scan is compared with the one before. Drag across a website to see it before and after. New login pages and possible defacements are flagged.
+
+![Websites before and after, with new and missing hosts below](docs/images/ui-changes.png)
+
+### Find what you forgot
+
+Browse everything you own as screenshots. Parked, broken and abandoned systems are listed as things you could shut down.
+
+![A wall of website screenshots with scores and technologies](docs/images/ui-assets.png)
+
+### Answer "are we affected?"
+
+A new vulnerability is in the news. Type its CVE number or a product name, and see which of your systems may have it. It searches saved scans, so nothing is scanned.
+
+![Search results for a CVE: likely affected systems and ones worth checking](docs/images/ui-affected.png)
+
+### Show progress to management
+
+See the trend, the time it takes to fix things and what was proven fixed. Export a one-page report, or the data as CSV or JSON.
+
+| In the app | The one-page report |
+|---|---|
+| ![Report view with a trend chart and key figures](docs/images/ui-report.png) | ![Printable one-page executive report](docs/images/report.png) |
+
+### Use it your way
+
+| Dark mode | On a phone-sized screen |
+|---|---|
+| ![The same map in dark mode](docs/images/ui-dark.png) | ![The map and fix list on a small screen](docs/images/ui-phone.png) |
 
 ## What it finds
 
 | | Examples | From profile |
 |---|---|---|
-| 🌐 **Subdomains** | From certificate logs, DNS records and over 20 public sources | `passive` |
-| 📇 **Public traces** | Email addresses, code repositories, Postman workspaces, archived URLs | `passive` |
-| 🖥️ **Live websites** | Screenshots, page titles, technologies in use | `standard` |
-| 🪣 **Exposed data** | Amazon, Google, Azure and Firebase storage, open `.git` folders | `standard` |
-| ⚠️ **Weak spots** | Subdomain takeovers, DNS zone transfers, known or weak secrets | `standard` |
-| 🔌 **Open ports** | The 100 most common ports on each host | `full` |
-| 🐞 **Known vulnerabilities** | Checked with [nuclei](https://github.com/projectdiscovery/nuclei) templates | `full` |
+| **Forgotten systems** | Subdomains from certificate logs, DNS and over 20 public sources | `passive` |
+| **Email and brand risks** | Missing protection against fake mail, lookalike domains | `passive` |
+| **Websites** | Screenshots, technologies, expiring certificates | `standard` |
+| **Exposed data** | Public cloud storage, open `.git` folders | `standard` |
+| **Weak spots** | Subdomain takeovers, outdated JavaScript libraries, known keys | `standard` |
+| **Leaked secrets** | API keys and passwords in pages and code | `full` |
+| **Open ports** | The 100 most common ports on each host | `full` |
+| **Known vulnerabilities** | Checked with [nuclei](https://github.com/projectdiscovery/nuclei) templates | `full` |
 
-Some sources need a free or paid API key. It works without any, and finds more with them.
+It works without any API keys, and finds more with them.
 
-## What you get
+## Scan your own systems
 
-This is a real second scan of the built-in test lab, after a "forgotten" staging server was added:
-
-![Scan output listing a new host, a new port and an exposed .git folder on staging.lab.test](docs/images/changes.png)
-
-Every scan also saves a subdomain list, a spreadsheet of all assets, a web report and a SQLite database. From `standard` up, you also get page screenshots.
-
-## Quick start
-
-You need [Docker](https://docs.docker.com/get-docker/). The first run downloads about 1.1 GB.
-
-**1. Get the project and describe your target.** The scope file says who gave permission, until when, and what is off limits.
+**1. Write down your permission.** The scope file says who allowed the scan, until when, and what is off limits.
 
 ```bash
-git clone https://github.com/iukea1/recon-recursion.git
-cd recon-recursion
 cp targets/example.yml targets/mycorp.yml    # then edit it
 ```
 
-**2. Scan.**
+**2. Open the app** and press **Scan**.
 
 ```bash
-./bbot.sh scan mycorp            # quiet: public sources and DNS only
-./bbot.sh scan mycorp standard   # adds websites, screenshots and exposed data
+./bbot.sh ui
 ```
 
-**3. Scan again later** to see what changed. Results are in `custom_bbot/.bbot/scans/`.
+![Choosing how loud a scan is](docs/images/ui-scan.png)
+
+**3. Scan again later** to see what changed. You can [schedule it](DOCUMENTATION.md#alerts-and-scheduling).
 
 > [!IMPORTANT]
 > Only scan systems you own or have written permission to test. The scope file records that permission. It does not replace it.
 
-## Choose how loud to be
+### Choose how loud to be
 
-![Modules per profile: passive 38, standard 58, full 65, colored by how intrusive they are](docs/images/profiles.png)
+![Modules per profile: passive 38, standard 59, full 67, colored by how intrusive they are](docs/images/profiles.png)
 
-| Profile | Good for |
-|---|---|
-| `passive` (default) | Nightly runs, and a first look at a target |
-| `standard` | Regular checks of your own systems |
-| `full` | Penetration tests. Needs `max_intensity: full` in the scope file and a person at the terminal |
+A full scan can cause side effects. It needs `max_intensity: full` in the scope file and a person who confirms it.
+
+### Stay in control
+
+- **Set hours and speed.** Scan only at night, at a speed your servers can handle.
+- **Stop at any time.** One button, or `./bbot.sh stop`, ends the scan and blocks new ones.
+- **Watch your suppliers.** Mark a scope file as `kind: supplier`, and only public sources are used.
+- **Know the blind spots.** If a source fails, the app tells you what the scan may have missed.
 
 ## How it works
 
-![Four steps: scope file, safety gate, BBOT scan, comparison. Results go to CSV, SQLite, a web report, screenshots, and optionally Slack and BBOT Server](docs/images/how-it-works.png)
+![Scope file, safety gate, BBOT scan and register, used through a web page, the command line, reports and Slack](docs/images/how-it-works.png)
 
-The safety gate reads the settings BBOT will really use. An expired permission, an extra target or a module that is too loud stops the scan before any traffic is sent.
+Scanning is done by [BBOT](https://github.com/blacklanternsecurity/bbot), an open-source scanner in which each discovery becomes a new lead. This project adds permission checks, memory, priorities, proof of fixes and the app.
 
-## More commands
+## Commands
+
+Everything also works without the app.
 
 | Command | What it does |
 |---|---|
+| `./bbot.sh ui` | Open the app |
+| `./bbot.sh scan mycorp standard` | Scan. Add `--dry-run` to only check whether it's allowed |
+| `./bbot.sh issues mycorp` | List what to fix, most urgent first |
+| `./bbot.sh verify mycorp <issue>` | Check whether one issue is fixed |
+| `./bbot.sh affected mycorp CVE-2021-41773` | Search saved scans for a CVE or product |
+| `./bbot.sh report mycorp` | Write the one-page report |
 | `./bbot.sh diff mycorp` | Compare the last two scans |
-| `./bbot.sh scan mycorp --dry-run` | Check whether a scan is allowed, without scanning |
-| `./bbot.sh scan mycorp --alerts` | Send findings to Slack |
-| `./bbot.sh scan mycorp --server` | Send results to [BBOT Server](DOCUMENTATION.md#bbot-server) |
-| `./bbot.sh check` | Validate all profiles and scope files |
-| `./bbot.sh keys` | Show which [API keys](DOCUMENTATION.md#api-keys-and-secrets) are set, never their values |
+| `./bbot.sh stop` and `resume` | Block all scans, and allow them again |
+| `./bbot.sh check` and `keys` | Check your scope files, and see which [API keys](DOCUMENTATION.md#api-keys-and-secrets) are set |
 
 ## Learn more
 
-- **[DOCUMENTATION.md](DOCUMENTATION.md)**: how every part works, [scheduling](DOCUMENTATION.md#alerts-and-scheduling), [troubleshooting](DOCUMENTATION.md#troubleshooting) and [upgrading from the first version](DOCUMENTATION.md#upgrading-from-the-first-version)
+- **[DOCUMENTATION.md](DOCUMENTATION.md)**: how every part works, [scheduling](DOCUMENTATION.md#alerts-and-scheduling) and [troubleshooting](DOCUMENTATION.md#troubleshooting)
 - **[AGENTS.md](AGENTS.md)**: rules and commands for AI coding agents
 - **Contributing**: run `make setup` once and `make verify` before each commit
 
 ## License
 
-[MIT](LICENSE). BBOT is a separate project with its own license.
+[MIT](LICENSE). BBOT is a separate project with its own license. The app's font, Archivo, is under the [SIL Open Font License](kit/ui/fonts/LICENSE).
