@@ -181,11 +181,22 @@ function compare(v) {
 
 // ---- report ----
 
-export function reportView(s, { openIssue }) {
+export function reportView(s, { openIssue, refresh }) {
   const open = s.issues.filter((i) => i.status === "open" || i.status === "unseen"), fixed = s.issues.filter((i) => i.status === "fixed");
   // Fixes proven since the last scan count too, so that the chart ends where the list is.
   const last = s.trend.at(-1), trend = last && last.open !== open.length ? [...s.trend, { at: new Date().toISOString(), open: open.length, new: 0, fixed: Math.max(0, last.open - open.length) }] : s.trend;
   const urgent = open.filter((i) => i.score.value >= 80).length;
+  const teams = [...Map.groupBy(open, (i) => i.owner)].sort((a, b) => b[1].length - a[1].length);
+  const remove = async (what) => {
+    try {
+      await post(`/api/owner/${s.target.name}`, { what, owner: "" });
+      toast("Rule removed");
+      refresh();
+    } catch (e) {
+      toast(e.message, "bad");
+    }
+  };
+  const audits = Map.groupBy(s.controls, (c) => c.framework);
   const line = (key, n, text, about) => h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { tabindex: about ? 0 : null, tip: about }, text)), h("b", null, n === null ? "–" : counter(`r-${key}`, n)));
   return h("div", { class: "wrap" },
     h("div", { class: "tools" }, h("h1", { class: "grow" }, finding(trend, open.length)), h("div", { class: "acts" }, exportLinks().map((a, n) => (a.classList.add(...(n ? ["link"] : ["btn", "main"])), a)))),
@@ -197,7 +208,12 @@ export function reportView(s, { openIssue }) {
         line("days", s.time_to_fix === null ? null : Math.round(s.time_to_fix), "Days to fix", "Median, from first seen to proven fixed"))),
     h("div", { class: "duo" },
       h("section", { class: "stack" }, h("h2", null, "Fix next"), h("div", { class: "rows" }, open.slice(0, 5).map((i) => h("button", { class: "row", onclick: () => openIssue(i.id) }, scoreMark(i.score.value, i.score.reasons), h("span", { class: "grow" }, h("div", { class: "cut" }, i.playbook?.title || i.name), h("div", { class: "soft cut" }, i.owner || i.playbook?.owner_hint || i.host)))))),
-      h("section", { class: "stack" }, h("h2", null, "Proven fixed"), fixed.length ? h("div", { class: "rows" }, fixed.slice(0, 5).map((i) => h("button", { class: "row add", onclick: () => openIssue(i.id) }, h("span", { class: "grow" }, h("div", { class: "cut" }, i.playbook?.title || i.name), h("div", { class: "host soft cut" }, i.host)), h("span", { class: "soft" }, ago(i.fixed_at))))) : h("p", { class: "soft" }, "Nothing yet"))));
+      h("section", { class: "stack" }, h("h2", null, "Proven fixed"), fixed.length ? h("div", { class: "rows" }, fixed.slice(0, 5).map((i) => h("button", { class: "row add", onclick: () => openIssue(i.id) }, h("span", { class: "grow" }, h("div", { class: "cut" }, i.playbook?.title || i.name), h("div", { class: "host soft cut" }, i.host)), h("span", { class: "soft" }, ago(i.fixed_at))))) : h("p", { class: "soft" }, "Nothing yet"))),
+    open.length || s.owners.length ? h("section", { class: "stack" }, h("h2", null, "Who has what"), h("div", { class: "duo" },
+      h("div", { class: "rows" }, teams.map(([team, list]) => h("div", { class: "row" }, h("span", { class: `grow cut${team ? "" : " soft"}` }, team || "Nobody yet"), h("span", { class: "soft num" }, `${list.length} open`), scoreMark(list[0].score.value, list[0].score.reasons)))),
+      s.owners.length ? h("div", { class: "rows" }, s.owners.map((o) => h("div", { class: "row" }, h("span", { class: "grow" }, h("div", { class: "host cut" }, o.what), h("div", { class: "soft cut" }, o.owner)), h("button", { class: "link soft", "aria-label": `Remove the rule for ${o.what}`, onclick: () => remove(o.what) }, "Remove")))) : h("p", { class: "soft" }, "Assign an exposure to a team, and choose the whole host to make it a rule."))) : null,
+    s.controls.length ? h("section", { class: "stack" }, h("h2", null, h("span", { tabindex: 0, tip: "Evidence for your auditor, not a certificate" }, "Audit controls touched")), h("div", { class: "duo audits" }, [...audits].map(([name, list]) => h("div", { class: "stack" }, h("h3", null, name), h("div", { class: "rows" }, list.map((c) => h("div", { class: "row" },
+      h("span", { class: "num code" }, c.control), h("span", { class: "grow cut", tabindex: 0, tip: c.about }, c.about), h("span", { class: c.open ? "num" : "num soft" }, c.open ? `${c.open} open` : "Clear")))))))) : null);
 }
 
 function finding(trend, now) {

@@ -32,4 +32,4 @@ On the command line, `./bbot.sh issues mycorp` prints the same ranking.
 
 ---
 
-See also: [Fix it and prove it](fix-and-prove.md) · [Are we affected?](affected.md) · [Your own rules](exposure-rules.md)
+See also: [Worse together](attack-paths.md) · [Fix it and prove it](fix-and-prove.md) · [Are we affected?](affected.md) · [Your own rules](exposure-rules.md)

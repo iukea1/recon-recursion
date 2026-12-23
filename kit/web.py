@@ -30,7 +30,8 @@ import yaml
 
 import kit
 
-from . import KitError, affected, assets, exports, family, gate, intel, limits, model, register, report, scanner, scope, view
+from . import KitError, affected, assets, exports, family, gate, intel, limits, model, owners, register, report, scanner
+from . import scope, tickets, view
 
 PORT = 8808
 UI = Path(__file__).with_name("ui")
@@ -487,6 +488,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self._domain(self._target(target), body))
             case ["api", "asset", target]:
                 self._json(self._asset(self._target(target), body))
+            case ["api", "owner", target]:
+                self._json(self._owner(self._target(target), body))
+            case ["api", "ticket", target, issue_id]:
+                self._json(self._ticket(self._target(target), self._issue_id(issue_id)))
             case ["api", "company", target]:
                 self._json(self._company(self._target(target), body))
             case ["api", "stop" | "resume" as action]:
@@ -615,6 +620,33 @@ class Handler(BaseHTTPRequestHandler):
         named = set(map(assets._host, hosts))
         return {a["host"]: a["mine"] for a in view.build(target, self.server.demo)["assets"] if a["host"] in named}
 
+    def _owner(self, target, body):
+        """Who closes what is found on a host, below a domain or on assets with a tag."""
+        what, owner = body.get("what"), body.get("owner")
+        if not isinstance(what, str) or not isinstance(owner, str) or max(len(what), len(owner)) > 300:
+            raise Refusal(400, "send a host and an owner")
+        owners.save(target, what, owner)
+        return self._changed(target)["owners"]
+
+    def _ticket(self, target, issue_id):
+        """Open a ticket, or tell the one there is what happened since."""
+        demo = self.server.demo
+        issue = next((i for i in view.build(target, demo)["issues"] if i["id"] == issue_id), None)
+        if not issue:
+            raise Refusal(404, "no such issue")
+        if issue["ticket"]:
+            said = []
+            if not tickets.update(target, [issue], demo, said.append):
+                raise KitError(said[-1].removeprefix("Warning: "))
+        else:
+            tickets.open_ticket(target, issue, demo)
+        return next(i["ticket"] for i in self._changed(target)["issues"] if i["id"] == issue_id)
+
+    def _changed(self, target):
+        scanner._give_back(model.STATE)
+        self.server.events.send("state", {"target": target})
+        return view.build(target, self.server.demo)
+
     def _company(self, target, body):
         """What a person knows about their companies. This never touches a scope file."""
         action = body.pop("action", None)
@@ -631,9 +663,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._family(target)
 
     def _family(self, target):
-        scanner._give_back(model.STATE)
-        self.server.events.send("state", {"target": target})
-        return view.build(target, self.server.demo)["family"]
+        return self._changed(target)["family"]
 
     def _verify(self, target, issue_id, body):
         issue = next((i for i in view.build(target, self.server.demo)["issues"] if i["id"] == issue_id), None)
@@ -669,6 +699,7 @@ class Handler(BaseHTTPRequestHandler):
         kinds = {
             "issues.csv": (exports.issues_csv, "text/csv; charset=utf-8"),
             "assets.csv": (exports.assets_csv, "text/csv; charset=utf-8"),
+            "evidence.csv": (exports.evidence_csv, "text/csv; charset=utf-8"),
             "issues.json": (exports.issues_json, "application/json"),
             "report.html": (report.html, "text/html; charset=utf-8"),
         }

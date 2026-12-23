@@ -443,6 +443,19 @@ def _write_assets(company):
         assets.mark(allowed, row["hosts"], mine=row.get("mine"), tags=row.get("tags", []))
 
 
+def _write_owners(company):
+    """Which team closes what, and two tickets that were opened before the last scan."""
+    from . import owners, register, tickets
+
+    for what, owner in (company.get("owners") or {}).items():
+        owners.save(company["name"], what, owner)
+    issues = register.sync(company["name"])["issues"].values()
+    for row in company.get("tickets", []):
+        issue = next(i for i in issues if i["host"].startswith(f"{row['host']}.") and i["module"] == row["module"])
+        shown = {**issue, "status": row.get("told", issue["status"])}
+        tickets.open_ticket(company["name"], shown, demo=True)
+
+
 def _decide(company, number, decision, at):
     """Something a person did after scan `number`: a decision, or a proof-of-fix scan."""
     from . import register
@@ -513,5 +526,6 @@ def create(directory, now=None):
             _write_family(company)
             _write_cloud(company, now)
             _write_assets(company)
+            _write_owners(company)
     finally:
         model.SCANS, model.STATE, register._now = saved

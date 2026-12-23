@@ -37,7 +37,7 @@ function ticket(i) {
     "## How it was found", ...i.path.filter((s) => s.label).map((s) => `1. ${s.label}${s.value ? ` (${s.value})` : ""}`)].filter((l) => l !== null).join("\n");
 }
 
-export function issueCard(i, { target, domains, open, busy, supplier, ontoggle, refresh }) {
+export function issueCard(i, { target, domains, open, busy, supplier, state, openIssue, ontoggle, refresh }) {
   const p = i.playbook || {}, closed = i.status === "fixed";
   const fold = h("div", { class: "fold" }, h("div", { id: `in-${i.id}` }));
   const card = h("article", { class: `card${open ? " open" : ""}`, "data-id": i.id },
@@ -49,13 +49,26 @@ export function issueCard(i, { target, domains, open, busy, supplier, ontoggle, 
         i.returned ? h("span", { class: "mark", tip: "It was fixed before and came back" }, "Back") : null,
         i.new ? h("span", { class: "mark", tip: "New since the last scan" }, "New") : null)),
     fold);
-  const draw = () => fill(fold.firstChild, inside(i, { target, domains, busy, supplier, refresh, closed, p }));
+  const draw = () => fill(fold.firstChild, inside(i, { target, domains, busy, supplier, state, openIssue, refresh, closed, p }));
   if (open) draw();
   card.fill = draw;
   return card;
 }
 
-function inside(i, { target, domains, busy, supplier, refresh, closed, p }) {
+// Other exposures that make this one worse.
+function together(i, { paths, issues }, openIssue) {
+  const mine = paths.filter((x) => i.paths.includes(x.id)), seen = new Set([i.id]);
+  if (!mine.length) return null;
+  const rows = mine.flatMap((x) => (x.start === i.id ? x.others : [x.start]).filter((id) => !seen.has(id) && seen.add(id)).map((id) => {
+    const o = issues.find((y) => y.id === id);
+    return h("button", { class: "row", tip: x.why, onclick: () => openIssue(id) }, h("span", { class: "grow" }, h("div", { class: "cut" }, o.playbook.title), h("div", { class: "host soft cut" }, o.host)), scoreMark(o.score.value, o.score.reasons));
+  }));
+  const rest = rows.splice(4), list = h("div", { class: "rows" }, rows);
+  if (rest.length) list.append(h("button", { class: "row soft", onclick: (e) => e.currentTarget.replaceWith(...rest) }, `${rest.length} more`));
+  return h("section", { class: "stack" }, h("h4", null, "Worse together with"), list);
+}
+
+function inside(i, { target, domains, busy, supplier, state, openIssue, refresh, closed, p }) {
   const extra = h("div", { hidden: true });
   const act = async (fields, done) => {
     try {
@@ -80,7 +93,19 @@ function inside(i, { target, domains, busy, supplier, refresh, closed, p }) {
   };
   const assign = () => {
     const name = h("input", { type: "text", placeholder: p.owner_hint || "Team or person", value: i.owner || "", "aria-label": "Owner", maxlength: 80 });
-    show("assign", h("form", { class: "mini", onsubmit: (e) => { e.preventDefault(); act({ action: "assign", owner: name.value.trim() }, "Owner saved"); } }, name,
+    const parts = i.host.split("."), wider = domains.find((d) => i.host.endsWith(`.${d}`)) && parts.length > 3 ? `*.${parts.slice(1).join(".")}` : null;
+    const range = h("select", { "aria-label": "For" }, h("option", { value: "" }, "Only this exposure"), i.host.includes(".") ? h("option", { value: i.host }, `Everything on ${i.host}`) : null, wider ? h("option", { value: wider }, `Everything below ${wider.slice(2)}`) : null);
+    const save = async () => {
+      if (!range.value) return act({ action: "assign", owner: name.value.trim() }, "Owner saved");
+      try {
+        await post(`/api/owner/${target}`, { what: range.value, owner: name.value.trim() });
+        toast("Owner saved for later finds too", "good");
+        await refresh();
+      } catch (e) {
+        toast(e.message, "bad");
+      }
+    };
+    show("assign", h("form", { class: "mini", onsubmit: (e) => { e.preventDefault(); save(); } }, name, range,
       h("div", null, h("button", { class: "btn small main" }, "Save owner"))));
   };
   const accept = () => {
@@ -89,6 +114,19 @@ function inside(i, { target, domains, busy, supplier, refresh, closed, p }) {
     const pick = (days) => (why.value.trim() ? act({ action: "accept", until: until(days), reason: why.value.trim() }, `Accepted until ${day(until(days))}`) : (why.focus(), refuse(why), toast("Add a short reason first")));
     show("accept", h("div", { class: "mini" }, why, h("div", null, [[30, "30 days"], [90, "90 days"], [180, "6 months"]].map(([d, t]) => h("button", { class: "btn small", onclick: () => pick(d) }, t)))));
   };
+  const ticketed = async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    try {
+      const made = await post(`/api/ticket/${target}/${i.id}`);
+      toast(i.ticket ? `${made.key} is up to date` : `${made.key} opened`, "good");
+      await refresh();
+    } catch (error) {
+      button.disabled = false;
+      toast(error.message, "bad");
+    }
+  };
+  const t = i.ticket, system = state.target.tickets;
   const verify = async (confirm) => {
     try {
       await post(`/api/verify/${target}/${i.id}`, confirm ? { confirm } : {});
@@ -124,12 +162,16 @@ function inside(i, { target, domains, busy, supplier, refresh, closed, p }) {
     h("div", { class: "acts" },
       closed || i.status === "accepted" ? h("button", { class: "link", onclick: () => act({ action: "reopen" }, "Reopened") }, "Reopen") : [
         supplier ? null : h("button", { class: `btn small main${busy ? " checking" : ""}`, disabled: !!busy, onclick: () => (i.needs_confirm ? askFirst() : verify()), tip: "Scans only this spot" }, busy ? "Checking" : "Check if fixed"),
-        h("button", { class: "link", onclick: assign, tip: i.owner ? "Change the owner" : null }, i.owner ? `Owner: ${i.owner}` : "Assign"),
+        h("button", { class: "link", onclick: assign, tip: i.owner_rule ? `From the rule for ${i.owner_rule}` : i.owner ? "Change the owner" : null }, i.owner ? `Owner: ${i.owner}` : "Assign"),
         i.last_check?.result === "unreachable" ? h("button", { class: "link", onclick: () => act({ action: "close", reason: "Shut down" }, "Marked as shut down") }, "It was shut down") : null,
         h("button", { class: "link", onclick: accept, tip: "Live with this risk until a date" }, "Accept"),
       ],
-      h("button", { class: "link", tip: "Copy as a ticket", "aria-live": "polite", onclick: (e) => copy(ticket(i), e.currentTarget) }, "Copy")),
+      t ? (t.url ? h("a", { class: "link", href: t.url, target: "_blank", rel: "noopener noreferrer", tip: `Open in ${t.system}` }, t.key) : h("span", { tabindex: 0, tip: "A made-up ticket" }, t.key)) : null,
+      t ? (t.behind && system ? h("button", { class: "link", tip: "Tell the ticket what changed", onclick: ticketed }, "Update ticket") : null)
+        : system && !closed && i.status !== "accepted" ? h("button", { class: "link", tip: system === "Demo" ? "Made up here. Nothing is sent" : `In ${system}`, onclick: ticketed }, "Open ticket") : null,
+      h("button", { class: "link", tip: "Copy as text", "aria-live": "polite", onclick: (e) => copy(ticket(i), e.currentTarget) }, "Copy")),
     extra,
+    together(i, state, openIssue),
     h("div", { class: "meta" },
       h("span", { tip: `Last seen ${ago(i.last_seen)}` }, `Found ${ago(i.first_seen)}`),
       p.effort ? h("span", { tip: "Typical effort to close" }, `Takes ${p.effort}`) : null,

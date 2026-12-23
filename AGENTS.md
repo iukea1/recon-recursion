@@ -20,7 +20,7 @@ This repo wraps the BBOT scanner so that scans stay inside a written scope, and 
 | Try the page with made-up data; contacts nobody | `./bbot.sh demo` |
 | After changing `bbot.sh`, `scanner.py`, `diff.py`, `presets/lab.yml` or `.bbot-version` | `make lab` (under a minute once the image is downloaded) |
 | One test | `.venv/bin/python -m pytest tests/test_gate.py -k expired` |
-| Machine-readable output | `check`, `keys`, `diff`, `issues`, `affected`, `family`, `assets` and `cloud` accept `--json` on stdout; logs go to stderr |
+| Machine-readable output | `check`, `keys`, `diff`, `issues`, `affected`, `family`, `assets`, `cloud`, `paths`, `owners` and `evidence` accept `--json` on stdout; logs go to stderr |
 
 Without Docker, prefix `RECON_ENGINE=local PYTHON=.venv/bin/python` to use every command except real scans.
 
@@ -33,6 +33,7 @@ Without Docker, prefix `RECON_ENGINE=local PYTHON=.venv/bin/python` to use every
 - What may never be exposed: `rules/*.yml`, read by `kit/rules.py`.
 - Slack messages: `kit/alerts.py`. Splunk, Elastic and JSON lines: `kit/feeds.py`.
 - Companies we own and domains that may be theirs: `kit/family.py`. Cloud exports: `kit/cloud.py`, with the providers' address lists in `kit/ranges.py`.
+- Who closes what: `kit/owners.py`. Jira, ServiceNow and GitHub tickets: `kit/tickets.py`. Attack paths and audit controls: `kit/kinds.yml`, read by `kit/kinds.py`; a new playbook title needs a kind there.
 - Tags, which assets are ours and the seeds of the next scan: `kit/assets.py`.
 - Reading scan folders: `kit/model.py`. Other modules use its `Snapshot`. Only `kit/diff.py` also reads `output.json`.
 - What we know about an issue over time: `kit/register.py`. How urgent it is: `kit/score.py`. How to close it: `kit/playbooks.yml`.

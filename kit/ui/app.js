@@ -127,6 +127,7 @@ const FILTERS = [
   ["open", "Open", (i) => i.status === "open" || i.status === "unseen"],
   ["new", "New", (i) => i.new && i.status === "open"],
   ["exploited", "Exploited", (i) => i.exploited && i.status !== "fixed" && i.status !== "accepted"],
+  ["paths", "Worse together", (i) => i.paths.length > 0],
   ["fixed", "Fixed", (i) => i.status === "fixed"],
   ["accepted", "Accepted", (i) => i.status === "accepted"],
 ];
@@ -187,7 +188,7 @@ function fixList(fresh = false) {
         menu(h("button", { class: "link soft" }, "Export"), () => exportLinks(), true)),
       h("div", { class: "filters" }, chips.map(([f, label, n]) => h("button", { "aria-pressed": String(S.filter === f), onclick: () => { S.filter = f; back = null; fixList(true); } }, label, h("span", { class: "num" }, n))))),
     h("div", { class: `list${fresh ? " fresh" : ""}` }, list.length
-      ? list.slice(0, 200).map((i) => issueCard(i, { target: S.name, domains: s.target.targets, open: i.id === S.open, busy: verifying === i.id, supplier: s.target.kind === "supplier", ontoggle: (id) => (S.open === id ? go(S.name, "map") : openIssue(id)), refresh: () => load(true) }))
+      ? list.slice(0, 200).map((i) => issueCard(i, { target: S.name, domains: s.target.targets, open: i.id === S.open, busy: verifying === i.id, supplier: s.target.kind === "supplier", state: s, openIssue, ontoggle: (id) => (S.open === id ? go(S.name, "map") : openIssue(id)), refresh: () => load(true) }))
       : h("div", { class: "empty" }, s.scans.length ? (S.filter === "open" ? "Nothing open. Nice work." : "Nothing here.") : "Run a first scan to see your exposure.",
         s.scans.length ? null : h("button", { class: "btn main", onclick: () => scan() }, "Scan"))));
   box.querySelector(".list").scrollTop = fresh ? 0 : at;
@@ -195,7 +196,7 @@ function fixList(fresh = false) {
   underline("filters", box.querySelector('.filters [aria-pressed="true"]'));
 }
 
-export const exportLinks = () => [["report.html", "Executive report"], ["issues.csv", "Exposures (CSV)"], ["assets.csv", "Assets (CSV)"], ["issues.json", "Exposures (JSON)"]]
+export const exportLinks = () => [["report.html", "Executive report"], ["issues.csv", "Exposures (CSV)"], ["assets.csv", "Assets (CSV)"], ["evidence.csv", "Audit evidence (CSV)"], ["issues.json", "Exposures (JSON)"]]
   .map(([f, label]) => h("a", { href: `/export/${S.name}/${f}`, ...(f.endsWith("html") ? { target: "_blank" } : { download: "" }) }, label));
 
 // Opening a fixed issue shows the fixed list; closing it returns to where you were.

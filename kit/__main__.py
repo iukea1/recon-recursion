@@ -8,9 +8,9 @@ import sys
 from pathlib import Path
 
 from . import (
-    assets,
-    PRESETS, KitError, affected, check, cloud, diff, family, feeds, gate, intel, keys, limits, model, ranges, report, scanner,
-    scope, view, web,
+    assets, exports,
+    PRESETS, KitError, affected, check, cloud, diff, family, feeds, gate, intel, keys, limits, model, owners, ranges, report, scanner,
+    scope, tickets, view, web,
 )  # fmt: skip
 
 
@@ -79,7 +79,11 @@ def cmd_verify(args):
 
 
 def cmd_issues(args):
-    issues = view.build(args.target)["issues"]
+    state = view.build(args.target)
+    if args.sarif:
+        print(exports.sarif(state), end="")
+        return 0
+    issues = state["issues"]
     if not args.all:
         issues = [i for i in issues if i["status"] in view.UNRESOLVED]
     if args.json:
@@ -96,6 +100,78 @@ def cmd_issues(args):
 def _plain(text):
     """Text from other people's servers, without the control characters that could drive a terminal."""
     return "".join(c if c.isprintable() else " " for c in str(text))
+
+
+def cmd_paths(args):
+    state = view.build(args.target)
+    if args.json:
+        print(json.dumps(state["paths"], indent=2))
+        return 0
+    issues = {i["id"]: i for i in state["issues"]}
+    for path in state["paths"]:
+        print(f"{path['title']}. {path['why']}")
+        for number, key in enumerate((path["start"], *path["others"])):
+            print(_plain(f"  {'then' if number else 'first':5}  {key}  {issues[key]['playbook']['title']} ({issues[key]['host']})"))
+    print(f"{len(state['paths'])} attack paths. The pieces are there; nobody tried them.")
+    return 0
+
+
+def cmd_owners(args):
+    scope.load(args.target)
+    if bool(args.what) != bool(args.owner or args.remove):
+        raise KitError('name both, for example: owners mycorp "*.shop.example.com" "Payments team"')
+    if args.what:
+        owners.save(args.target, args.what, None if args.remove else args.owner)
+    state = view.build(args.target)
+    if args.json:
+        print(json.dumps(state["owners"], indent=2))
+        return 0
+    for row in state["owners"]:
+        print(_plain(f"  {row['what']:40}  {row['owner']}"))
+    nobody = sum(not i["owner"] for i in state["issues"] if i["status"] in view.UNRESOLVED)
+    print(f"{len(state['owners'])} rules. {nobody} open issues have no owner.")
+    return 0
+
+
+def cmd_tickets(args):
+    state = view.build(args.target)
+    issues = {i["id"]: i for i in state["issues"]}
+    unresolved = [i for i in state["issues"] if i["status"] in view.UNRESOLVED]
+    for key in args.issue:
+        if key not in issues:
+            raise KitError(f"no issue '{key}' for '{args.target}'. List them with: ./bbot.sh issues {args.target}")
+    if args.issue:
+        for key in args.issue:
+            print(f"  {tickets.open_ticket(args.target, issues[key])['key']}  {_plain(tickets._title(issues[key]))}")
+        return 0
+    if args.min is not None:
+        tickets.open_many(args.target, [i for i in unresolved if i["score"]["value"] >= args.min])
+    if args.update:
+        return 0 if tickets.update(args.target, state["issues"]) else 1
+    if args.min is None:
+        rows = [i for i in state["issues"] if i["ticket"]]
+        for i in rows:
+            print(_plain(f"  {i['ticket']['key']:12}  {i['status']:8}  {tickets._title(i)}{'  (ticket is behind)' if i['ticket']['behind'] else ''}"))
+        print(f"{len(rows)} tickets")
+    return 0
+
+
+def cmd_evidence(args):
+    state = view.build(args.target)
+    if args.csv:
+        print(exports.evidence_csv(state), end="")
+        return 0
+    if args.json:
+        print(json.dumps(state["controls"], indent=2))
+        return 0
+    before = None
+    for row in state["controls"]:
+        if row["framework"] != before:
+            before = row["framework"]
+            print(before)
+        print(f"  {row['control']:7} {row['open']:3} open {row['fixed']:3} fixed {row['accepted']:3} accepted  {row['about']}")
+    print("Evidence for your auditor, not a certificate. For PCI DSS you also need scans by an approved vendor.")
+    return 0
 
 
 def cmd_affected(args):
@@ -324,7 +400,27 @@ def parser():
     i = sub.add_parser("issues", help="list what needs fixing, most urgent first")
     i.add_argument("target")
     i.add_argument("--all", action="store_true", help="include fixed and accepted issues")
+    i.add_argument("--sarif", action="store_true", help="print the open ones for GitHub's Security tab")
     i.set_defaults(run=cmd_issues)
+    h = sub.add_parser("paths", help="show problems that are worse together")
+    h.add_argument("target")
+    h.set_defaults(run=cmd_paths)
+    m = sub.add_parser("owners", help="say which team closes what")
+    m.add_argument("target")
+    m.add_argument("what", nargs="?", help="shop.example.com, *.shop.example.com or tag:Berlin")
+    m.add_argument("owner", nargs="?", help="a team or person")
+    m.add_argument("--remove", action="store_true", help="delete this rule")
+    m.set_defaults(run=cmd_owners)
+    j = sub.add_parser("tickets", help="open tickets in Jira, ServiceNow or GitHub, and keep them up to date")
+    j.add_argument("target")
+    j.add_argument("issue", nargs="*", help="ids, as shown by issues; without any, all tickets are listed")
+    j.add_argument("--min", type=int, metavar="PRIORITY", help="open one for every open issue from this priority on")
+    j.add_argument("--update", action="store_true", help="tell tickets what was fixed, accepted or came back")
+    j.set_defaults(run=cmd_tickets)
+    y = sub.add_parser("evidence", help="show which audit controls the issues touch")
+    y.add_argument("target")
+    y.add_argument("--csv", action="store_true", help="every issue with its proof, as a spreadsheet")
+    y.set_defaults(run=cmd_evidence)
     v = sub.add_parser("verify", help="check again whether one issue is fixed")
     v.add_argument("target")
     v.add_argument("issue", help="its id, as shown by issues")
@@ -380,7 +476,7 @@ def parser():
     u.set_defaults(run=cmd_ui)
     demo = sub.add_parser("demo", help="same as ui --demo")
     demo.set_defaults(run=cmd_ui, demo=True)
-    for command in (c, k, d, i, a, o, w, x):
+    for command in (c, k, d, i, a, o, w, x, h, m, y):
         command.add_argument("--json", action="store_true", help="machine-readable output")
     return p
 

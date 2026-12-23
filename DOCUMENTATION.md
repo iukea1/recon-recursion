@@ -36,6 +36,8 @@ Each feature has its own page, with how to use it and how it decides:
 
 - [Exposure map and priorities](docs/exposure-map.md)
 - [Fix it and prove it](docs/fix-and-prove.md)
+- [Worse together](docs/attack-paths.md)
+- [Owners and tickets](docs/owners-and-tickets.md)
 - [Changes between scans](docs/changes.md)
 - [Asset inventory](docs/asset-inventory.md)
 - [Confirm and tag assets](docs/confirm-assets.md)
@@ -44,7 +46,9 @@ Each feature has its own page, with how to use it and how it decides:
 - [Cloud match](docs/cloud-match.md)
 - [Your own rules](docs/exposure-rules.md)
 - [Reports and exports](docs/reports.md)
+- [Audit evidence](docs/audit-evidence.md)
 - [Alerts, feeds and schedules](docs/alerts.md)
+- [GitHub Action](docs/github-action.md)
 - [Scan safely](docs/scanning.md)
 - [API keys](docs/api-keys.md)
 
@@ -79,7 +83,11 @@ Each feature has its own page, with how to use it and how it decides:
 | **Showing** | |
 | `kit/view.py` | Everything about one target as plain data; feeds the next three |
 | `kit/web.py`, `kit/ui/` | The local page: server, and browser code without a framework |
-| `kit/report.py`, `kit/exports.py` | One-page report; CSV and JSON |
+| `kit/kinds.py`, `kit/kinds.yml` | What sort of problem an issue is, which ones are worse together, and the audit controls they touch |
+| `kit/owners.py` | Which team closes what |
+| `kit/tickets.py` | Tickets in Jira, ServiceNow and GitHub |
+| `action.yml` | The GitHub Action. It only calls `bbot.sh` |
+| `kit/report.py`, `kit/exports.py` | Printable report; CSV, JSON, audit evidence and SARIF for GitHub |
 | `kit/demo.py`, `kit/demo_story.yml`, `kit/demo_shots/` | The made-up company |
 | **Around it** | |
 | `presets/`, `presets/addons/` | Profiles, and outputs added to them |
@@ -296,6 +304,8 @@ Every profile can be started from here. `full`, and any other profile that is as
 | `POST /api/issue/<target>/<id>` | `accept`, `reopen`, `assign`, `note`, `close` |
 | `POST /api/asset/<target>` | `hosts` with `mine` (`yes`, `no` or empty), `tags` or `forget` |
 | `POST /api/company/<target>` | `enter`, `remove` or `import` companies |
+| `POST /api/owner/<target>` | `what` (host, pattern or tag) and `owner`; an empty owner removes the rule |
+| `POST /api/ticket/<target>/<id>` | Open a ticket, or update the one there is |
 | `POST /api/domain/<target>` | Set a suggested domain aside, or restore it |
 | `POST /api/stop`, `/api/resume` | Emergency stop |
 
@@ -408,4 +418,6 @@ It also breaks an exposure rule, and proves it kept again. Then it closes the fi
 - A site that stops accepting connections isn't suggested for shutdown until its name stops resolving.
 - `retirejs` needs `raw.githubusercontent.com`. If it is unreachable, BBOT ends the `standard` or `full` scan.
 - The cloud commands follow the providers' documentation and were tested with sample output, not with real accounts. An account you never export can't be noticed; its systems show as "not in the accounts you exported".
+- Tickets were tested with stand-ins for Jira, ServiceNow and GitHub, and CI runs the GitHub Action only as a dry run. The cache and the upload to the Security tab have not been tried on a real repository.
+- Attack paths come from six simple patterns. They miss most of what a skilled attacker would combine.
 - Slack, Splunk and Elastic delivery and scans over the public internet have not been tested as part of this repo. The lab covers the rest offline.

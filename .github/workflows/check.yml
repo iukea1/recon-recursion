@@ -37,3 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: make lab
+      - uses: ./ # the action itself, without a scan
+        with:
+          target: lab
+          dry-run: "true"

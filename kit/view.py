@@ -11,14 +11,15 @@ from urllib.parse import quote, urlsplit
 
 import kit
 
-from . import KitError, cloud, family, intel, limits, model, playbook, register, retire, rules, scope, score, visual
+from . import KitError, cloud, family, intel, kinds, limits, model, owners, playbook, register, retire, rules, scope, score
+from . import tickets, visual
 from . import assets as owned
 
 UNRESOLVED = ("open", "unseen")  # "unseen" was not seen lately, but nothing shows that it was fixed
 MAX_NODES = 250
 MAX_ISSUES_PER_HOST = 6
 
-KEPT = ("register.json", "family.json", "cloud.json", "assets.json")
+KEPT = ("register.json", "family.json", "cloud.json", "assets.json", "owners.json", "tickets.json")
 
 _lock = threading.RLock()
 _states = {}  # target -> (signature, State without the parts that depend on the clock)
@@ -80,6 +81,7 @@ def build(target, demo=False):
     unresolved = [i for i in body["issues"] if i["status"] in UNRESOLVED]
     info = _info(allowed, target, demo)
     info["open"] = len(unresolved)
+    info["tickets"] = "Demo" if demo else tickets.ready()
     info["new"] = sum(i["new"] for i in unresolved)
     info["top_score"] = max((i["score"]["value"] for i in unresolved), default=0)
     info["seeds"] = len(owned.seeds(body["assets"]))
@@ -112,6 +114,7 @@ def _info(allowed, name, demo):
         "new": 0,
         "top_score": 0,
         "seeds": 0,
+        "tickets": None,
         "last_scan": None,
     }
 
@@ -216,6 +219,12 @@ def _build(allowed, issues):
     for domain in related["domains"]:
         if answers.get(domain["domain"]) == "confirmed":
             domain.update(certainty="yours", why=["You confirmed it", *domain["why"]])
+    who = owners.assign(target, rated, assets)
+    paths = kinds.paths(unresolved, assets, allowed.targets)
+    opened = tickets.load(target)
+    for issue in rated:
+        issue["paths"] = [path["id"] for path in paths if issue["id"] in (path["start"], *path["others"])]
+        issue["ticket"] = tickets.about(opened.get(issue["id"]), issue)
     scans = sorted(issues["scans"], key=lambda s: s["at"], reverse=True)
     health = scans[0]["health"] if scans else {"ok": True, "failed": {}, "skipped": {}, "blind": []}
     if damaged := len(issues.get("unreadable", ())):
@@ -227,6 +236,9 @@ def _build(allowed, issues):
         "map": discovered,
         "cloud": matched and {key: value for key, value in matched.items() if key != "hosts"},
         "family": related,
+        "paths": paths,
+        "owners": who,
+        "controls": kinds.controls(rated),
         "health": health,
         "trend": register.trend(issues),
         "time_to_fix": register.time_to_fix(issues),

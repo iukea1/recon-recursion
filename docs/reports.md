@@ -8,7 +8,7 @@ Show management the trend, how long fixes take, and what was proven fixed.
 
 ## Use it
 
-`./bbot.sh report mycorp` writes a single HTML file without scripts, which prints on one page. The page offers the same report, plus `issues.csv`, `assets.csv` and `issues.json`. Cells that a spreadsheet would run as a formula are made harmless.
+`./bbot.sh report mycorp` writes a single HTML file without scripts, which prints on one page. The page offers the same report, plus `issues.csv`, `assets.csv`, `issues.json` and [`evidence.csv`](audit-evidence.md). Cells that a spreadsheet would run as a formula are made harmless.
 
 ![Printable one-page executive report](images/report.png)
 

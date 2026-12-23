@@ -1,0 +1,115 @@
+name: recon-recursion scan
+description: Scan what you may scan on a schedule, and show open exposures in the Security tab of a private repository.
+author: iukea1
+branding: {icon: crosshair, color: gray-dark}
+
+inputs:
+  target:
+    description: Name of the scope file, without .yml
+    required: true
+  profile:
+    description: passive or standard. A full scan needs a person, so it is refused here.
+    default: passive
+  scope:
+    description: The text of the scope file. Keep it in a secret. Leave it out if targets/<target>.yml is part of the action's repository.
+    default: ""
+  secrets:
+    description: Optional text of secrets.yml with API keys. Keep it in a secret.
+    default: ""
+  upload:
+    description: false skips the Security tab
+    default: "true"
+  dry-run:
+    description: true only checks whether the scan would be allowed
+    default: "false"
+
+outputs:
+  sarif:
+    description: Path of the SARIF file with the open exposures
+    value: ${{ steps.results.outputs.sarif }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check the repository and write the settings
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TARGET: ${{ inputs.target }}
+        SCOPE: ${{ inputs.scope }}
+        SECRETS: ${{ inputs.secrets }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        KIT: ${{ github.action_path }}
+        DATA: ${{ runner.temp }}/recon-recursion
+      run: |
+        set -euo pipefail
+        umask 077
+        [[ "$TARGET" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::target must use lower-case letters, digits and hyphens"; exit 1; }
+        # Everybody can read the logs and results of a public repository.
+        if [ "$DRY_RUN" != true ] && [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" != true ]; then
+          echo "::error::This repository is public, so everyone could read what is exposed. Use a private one."
+          exit 1
+        fi
+        mkdir -p "$DATA/.config" "$DATA/.bbot/scans" "$DATA/state"
+        if [ -n "$SCOPE" ]; then printf '%s\n' "$SCOPE" >"$KIT/targets/$TARGET.yml"; fi
+        if [ -n "$SECRETS" ]; then printf '%s\n' "$SECRETS" >"$DATA/.config/secrets.yml"; fi
+
+    # The register remembers what was open, so that a fix can be proven and nothing is reported as new twice.
+    - name: Fetch the earlier results
+      if: inputs.dry-run != 'true'
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          ${{ runner.temp }}/recon-recursion/state
+          ${{ runner.temp }}/recon-recursion/.bbot/scans
+        key: recon-${{ inputs.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: recon-${{ inputs.target }}-
+
+    - name: Scan
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        PROFILE: ${{ inputs.profile }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        KIT: ${{ github.action_path }}
+        RECON_DATA: ${{ runner.temp }}/recon-recursion
+      run: |
+        set -euo pipefail
+        options=()
+        if [ "$DRY_RUN" = true ]; then options+=(--dry-run); fi
+        "$KIT/bbot.sh" scan "$TARGET" "$PROFILE" ${options[@]+"${options[@]}"} </dev/null
+
+    - name: Write the results
+      id: results
+      if: inputs.dry-run != 'true'
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        KIT: ${{ github.action_path }}
+        RECON_DATA: ${{ runner.temp }}/recon-recursion
+        SARIF: ${{ runner.temp }}/recon.sarif
+      run: |
+        set -euo pipefail
+        "$KIT/bbot.sh" issues "$TARGET" --sarif </dev/null >"$SARIF"
+        "$KIT/bbot.sh" issues "$TARGET" --json </dev/null >"$RUNNER_TEMP/issues.json"
+        jq -r '"\(length) open exposures, \(map(select(.score.value >= 80)) | length) urgent, \(map(select(.new)) | length) new"' \
+          "$RUNNER_TEMP/issues.json" >>"$GITHUB_STEP_SUMMARY"
+        echo "sarif=$SARIF" >>"$GITHUB_OUTPUT"
+        # Old scans are in the register. Only the folders are dropped, to keep the cache small.
+        find "$RECON_DATA/.bbot/scans" -mindepth 1 -maxdepth 1 -type d -mtime +60 -exec rm -rf {} +
+
+    - name: Keep the results for the next scan
+      if: inputs.dry-run != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: |
+          ${{ runner.temp }}/recon-recursion/state
+          ${{ runner.temp }}/recon-recursion/.bbot/scans
+        key: recon-${{ inputs.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+    - name: Show them in the Security tab
+      if: inputs.dry-run != 'true' && inputs.upload == 'true'
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ runner.temp }}/recon.sarif
+        category: recon-${{ inputs.target }}
