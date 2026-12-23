@@ -1,0 +1,30 @@
+# Copy to .github/workflows/recon.yml in a PRIVATE repository, and set two things in its settings,
+# under Secrets and variables > Actions:
+#   RECON_SCOPE    the text of your scope file (see targets/example.yml)
+#   RECON_SECRETS  optional: the text of your secrets.yml with API keys
+# The Security tab of a private repository needs GitHub Code Security. Without it, set upload to false.
+name: recon
+
+on:
+  schedule:
+    - cron: "17 2 * * *" # every night
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write # for the Security tab
+  actions: read
+
+concurrency: recon # one scan at a time
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: iukea1/recon-recursion@main # better: the full commit id that you have reviewed
+        with:
+          target: mycorp
+          profile: passive
+          scope: ${{ secrets.RECON_SCOPE }}
+          secrets: ${{ secrets.RECON_SECRETS }}

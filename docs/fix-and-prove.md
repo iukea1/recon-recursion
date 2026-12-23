@@ -50,4 +50,4 @@ It uses only the modules needed for that issue. If one of them is invasive (nucl
 
 ---
 
-See also: [Exposure map and priorities](exposure-map.md) · [Changes between scans](changes.md) · [Reports and exports](reports.md)
+See also: [Owners and tickets](owners-and-tickets.md) · [Exposure map and priorities](exposure-map.md) · [Changes between scans](changes.md) · [Reports and exports](reports.md)

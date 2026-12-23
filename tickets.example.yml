@@ -1,0 +1,20 @@
+# Copy to custom_bbot/.config/tickets.yml and fill in the system you use.
+# That folder is git-ignored. Then press "Open ticket" on an exposure, or run: ./bbot.sh tickets <target> <issue id>
+use: jira # jira, servicenow or github
+
+jira: # Jira Cloud
+  url: "" # https://mycorp.atlassian.net
+  email: "" # the account that opens the tickets
+  token: "" # made at https://id.atlassian.com/manage-profile/security/api-tokens
+  project: "" # its key, such as SEC
+  type: Task # needs to exist in the project
+
+servicenow:
+  url: "" # https://mycorp.service-now.com
+  username: ""
+  password: ""
+  group: "" # optional assignment group, its name or sys_id
+
+github:
+  repository: "" # owner/name. It must be private
+  token: "" # a fine-grained token for only this repository, with read and write access to issues

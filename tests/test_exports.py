@@ -7,14 +7,14 @@ import re
 
 import pytest
 
-from kit import exports, report
+from kit import exports, kinds, report
 
 ISSUE = {
     "id": "0123456789ab", "name": "Exposed .git config", "module": "git", "severity": "HIGH", "confidence": "HIGH",
     "host": "dev.corp.test", "port": 443, "url": "https://dev.corp.test/.git/config",
     "place": "https://dev.corp.test/.git/config", "description": "text", "cves": ["CVE-2024-0001"], "path": [],
     "status": "open", "new": True, "owner": "", "reason": "", "first_seen": "2026-12-01T00:00:00Z",
-    "last_seen": "2026-12-20T00:00:00Z", "fixed_at": None, "accepted_until": None, "exploited": False,
+    "last_seen": "2026-12-20T00:00:00Z", "ticket": None, "history": [], "fixed_at": None, "accepted_until": None, "exploited": False,
     "score": {"value": 85, "reasons": []},
     "playbook": {"title": "Public source code", "risk": "Anyone can download it.", "steps": ["Block /.git"],
                  "effort": "minutes", "owner_hint": "Web team", "reference": ""},
@@ -42,7 +42,8 @@ def state(*issues, **changes):
     ]
     health = {"ok": True, "failed": {}, "skipped": {}, "blind": ["Subdomains from Shodan"]}
     base = {"target": target, "generated": "2026-12-23T00:00:00Z", "issues": list(issues), "assets": [asset]}
-    return {**base, "trend": trend, "time_to_fix": 6.5, "health": health, "scans": [{}, {}], "demo": False, **changes}
+    return {**base, "trend": trend, "time_to_fix": 6.5, "health": health, "scans": [{}, {}], "paths": [],
+            "controls": kinds.controls(issues), "demo": False, **changes}
 
 
 def rows(text):
@@ -107,3 +108,31 @@ def test_report_works_with_nothing_to_show():
     page = report.html(state(trend=[], time_to_fix=None, scans=[]))
     assert "No open problems were found." in page and "after the second scan" in page
     assert "Nothing is waiting" in page
+
+
+def test_evidence_has_a_row_per_control_with_the_proof():
+    fixed = {**ISSUE, "status": "fixed", "fixed_at": "2026-12-22T00:00:00Z", "playbook": {**ISSUE["playbook"], "title": "Block the exposed .git folder"}}
+    fixed["history"] = [{"at": "2026-12-22T00:00:00Z", "event": "fixed", "detail": "Proven by a check: 404"}]
+    found = rows(exports.evidence_csv(state(fixed)))
+    assert [(row["framework"], row["control"]) for row in found][:2] == [("PCI DSS 4.0.1", "2.2.6"), ("ISO/IEC 27001:2022", "A.8.4")]
+    assert {row["proof"] for row in found} == {"Proven by a check: 404"}
+
+
+def test_sarif_keeps_what_was_not_seen_and_drops_what_is_fixed():
+    odd = {**ISSUE, "id": "b" * 12, "status": "unseen", "name": "[click](https://evil.test) Secret: [AKIAIOSFODNN7EXAMPLE]", "score": {"value": 20, "reasons": []}}
+    done = {**ISSUE, "id": "c" * 12, "status": "fixed"}
+    [run] = json.loads(exports.sarif(state(ISSUE, odd, done)))["runs"]
+    ids = [result["partialFingerprints"]["primaryLocationLineHash"] for result in run["results"]]
+    assert ids == ["0123456789ab:1", "bbbbbbbbbbbb:1"]
+    levels = {rule["id"]: rule["properties"]["security-severity"] for rule in run["tool"]["driver"]["rules"]}
+    assert levels == {"public-source-code/critical": "9.5", "public-source-code/low": "2.0"}
+    said = run["results"][1]["message"]["text"]
+    assert "[" not in said and "AKIAIOSFODNN7EXAMPLE" not in said
+
+
+def test_the_report_names_what_is_worse_together():
+    other = {**ISSUE, "id": "b" * 12, "host": "<b>vpn.corp.test"}
+    path = {"id": "1", "title": "A leaked secret", "why": "", "start": ISSUE["id"], "others": [other["id"]]}
+    page = report.html(state(ISSUE, other, paths=[path, path]))
+    assert page.count("A leaked secret") == 1 and "dev.corp.test, &lt;b&gt;vpn.corp.test" in page
+    assert "Worse together" not in report.html(state(ISSUE))

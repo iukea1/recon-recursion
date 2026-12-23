@@ -5,14 +5,24 @@ import io
 import json
 import re
 
+from . import kinds, model
+
 ISSUE_COLUMNS = (
     "score", "severity", "status", "name", "host", "place", "cves", "exploited", "owner", "first_seen", "last_seen",
-    "fixed_at", "accepted_until", "reason", "effort", "first_step", "found_by", "found_through", "description", "id",
+    "fixed_at", "accepted_until", "reason", "effort", "first_step", "found_by", "found_through", "ticket", "description",
+    "id",
 )  # fmt: skip
 ASSET_COLUMNS = (
     "host", "ips", "ports", "sites", "technologies", "open_issues", "top_score", "new", "first_seen", "last_seen",
     "found_through", "cloud", "ownership", "confidence", "tags",
 )  # fmt: skip
+
+
+EVIDENCE_COLUMNS = (
+    "framework", "control", "about", "problem", "place", "severity", "status", "owner", "first_seen", "last_seen",
+    "fixed_at", "accepted_until", "proof", "ticket", "id",
+)  # fmt: skip
+SARIF_LIMIT = 5000  # GitHub shows no more than this
 
 
 # A cell that starts like this runs as a formula. Where the decimal sign is a comma, spreadsheets
@@ -62,6 +72,7 @@ def issues_csv(state):
                 "first_step": next(iter(issue["playbook"]["steps"]), ""),
                 "found_by": issue["module"],
                 "found_through": ways.get(issue["host"], ""),
+                "ticket": (issue["ticket"] or {}).get("key"),
             }
             for issue in state["issues"]
         ),
@@ -91,3 +102,65 @@ def assets_csv(state):
 def issues_json(state):
     shown = {"target": state["target"]["name"], "generated": state["generated"], "issues": state["issues"]}
     return json.dumps(shown, indent=2) + "\n"
+
+
+def _proof(issue):
+    """What shows that it is fixed or allowed."""
+    wanted = {"fixed": "fixed", "accepted": "accepted"}.get(issue["status"])
+    return next((e["detail"] for e in reversed(issue["history"]) if e["event"] == wanted), "")
+
+
+def evidence_csv(state):
+    """One row per issue and audit control it touches."""
+    about = {(row["framework"], row["control"]): row["about"] for row in state["controls"]}
+    names, rows = kinds.book()["frameworks"], []
+    for issue in state["issues"]:
+        for key, control in kinds.touched(issue):
+            row = {"framework": names[key], "control": control, "about": about[names[key], control]}
+            ticket = (issue["ticket"] or {}).get("key")
+            rows.append({**issue, **row, "problem": issue["playbook"]["title"], "proof": _proof(issue), "ticket": ticket})
+    order = {key: n for n, key in enumerate(about)}
+    return _csv(EVIDENCE_COLUMNS, sorted(rows, key=lambda row: order[row["framework"], row["control"]]))
+
+
+def _message(text, limit=1000):
+    """Text from a scan. In SARIF, [words](address) would become a link."""
+    text = "".join(c if c.isprintable() else " " for c in model.mask(str(text)))[:limit]
+    return text.replace("[", "(").replace("]", ")")
+
+
+def sarif(state):
+    """The open issues for GitHub's Security tab.
+
+    GitHub closes an alert that is missing from the next upload. So an issue that was not seen lately is
+    still listed: only a proven fix, or an accepted risk, may close it.
+    """
+    name, rules, results = state["target"]["name"], {}, []
+    for issue in [i for i in state["issues"] if i["status"] in ("open", "unseen")][:SARIF_LIMIT]:
+        guide, score = issue["playbook"], issue["score"]["value"]
+        # GitHub takes the severity from the rule, so each level of a problem is a rule of its own.
+        level = next(word for limit, word in ((80, "critical"), (60, "high"), (35, "medium"), (0, "low")) if score >= limit)
+        rule = f"{re.sub(r'[^a-z0-9]+', '-', guide['title'].lower()).strip('-')}/{level}"
+        steps = [f"{n}. {step}" for n, step in enumerate(guide["steps"], 1)]
+        rules.setdefault(rule, {
+            "id": rule,
+            "name": guide["title"],
+            "shortDescription": {"text": guide["title"]},
+            "fullDescription": {"text": guide["risk"]},
+            "help": {"text": "\n".join(steps), "markdown": "\n".join([guide["risk"], "", *steps])},
+            "defaultConfiguration": {"level": {"critical": "error", "high": "error", "medium": "warning"}.get(level, "note")},
+            "properties": {
+                "tags": ["security", "exposure"],
+                "security-severity": {"critical": "9.5", "high": "8.0", "medium": "5.0", "low": "2.0"}[level],
+            },
+        })  # fmt: skip
+        about = f"{issue['place']}: {issue['name']}. Priority {score} of 100." + (f" Owner: {issue['owner']}." if issue["owner"] else "")
+        results.append({
+            "ruleId": rule,
+            "message": {"text": _message(about)},
+            "locations": [{"physicalLocation": {"artifactLocation": {"uri": f"targets/{name}.yml"}, "region": {"startLine": 1}}}],
+            "partialFingerprints": {"primaryLocationLineHash": f"{issue['id']}:1"},
+        })  # fmt: skip
+    driver = {"name": "recon-recursion", "informationUri": "https://github.com/iukea1/recon-recursion", "rules": list(rules.values())}
+    run = {"tool": {"driver": driver}, "automationDetails": {"id": f"recon/{name}/"}, "results": results}
+    return json.dumps({"$schema": "https://json.schemastore.org/sarif-2.1.0.json", "version": "2.1.0", "runs": [run]}, indent=2) + "\n"

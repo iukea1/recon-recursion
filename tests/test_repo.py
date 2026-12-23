@@ -206,3 +206,21 @@ def test_a_feed_without_settings_says_what_to_do(tmp_path):
         assert out.returncode == 1 and "modules.splunk" in out.stderr, out.stderr
     out = cli("feed", "lab", "--print", HOME=str(tmp_path))
     assert (out.returncode, out.stdout) == (0, "")
+
+
+def test_the_action_never_mixes_input_into_a_script():
+    """Text pasted into a script by GitHub would run as code, so inputs only travel as environment variables."""
+    steps = yaml.safe_load((ROOT / "action.yml").read_text())["runs"]["steps"]
+    scripts = [step["run"] for step in steps if "run" in step]
+    assert scripts and not any("${{" in script for script in scripts)
+    for script in scripts:
+        assert subprocess.run(["bash", "-n"], input=script, text=True).returncode == 0
+    assert yaml.safe_load((ROOT / "examples/github-action.yml").read_text())["jobs"]
+
+
+def test_the_ticket_template_is_complete():
+    from kit import tickets
+
+    template = yaml.safe_load((ROOT / "tickets.example.yml").read_text())
+    for system, needed in tickets.NEEDED.items():
+        assert set(needed) <= set(template[system])

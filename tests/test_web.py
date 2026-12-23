@@ -554,3 +554,26 @@ def test_the_address_depends_on_where_it_runs(monkeypatch):
 def test_a_port_in_use_is_explained(client):
     with pytest.raises(KitError, match="RECON_UI_PORT"):
         web.serve("127.0.0.1", client.port)
+
+
+def test_owners_and_tickets(demo, monkeypatch):
+    monkeypatch.setattr("urllib.request.build_opener", lambda *_: pytest.fail("the demo sent something"))
+    issue = data(demo.get("/api/state/corp"))["issues"][0]
+    assert issue["owner"] == "" and issue["ticket"] is None
+    assert data(demo.post("/api/owner/corp", {"what": "*.corp.test", "owner": "Web"})) == [{"what": "*.corp.test", "owner": "Web"}]
+    made = data(demo.post(f"/api/ticket/corp/{issue['id']}"))
+    assert made["key"].startswith("DEMO-") and not made["behind"]
+    demo.post(f"/api/issue/corp/{issue['id']}", {"action": "close", "reason": "gone"})
+    issue = data(demo.get("/api/state/corp"))["issues"][0]
+    assert issue["owner"] == "Web" and issue["ticket"]["behind"]
+    assert not data(demo.post(f"/api/ticket/corp/{issue['id']}"))["behind"]
+    assert demo.post("/api/owner/corp", {"what": "x", "owner": "Web"}).status == 400
+    assert demo.post("/api/ticket/corp/abcdef").status == 404
+    assert demo.post(f"/api/ticket/corp/{issue['id']}", X_Recon="wrong").status == 403
+
+
+def test_a_ticket_needs_a_ticket_system(client, monkeypatch, tmp_path):
+    monkeypatch.setattr("kit.tickets._settings_file", lambda: tmp_path / "none.yml")
+    issue = data(client.get("/api/state/corp"))["issues"][0]
+    reply = client.post(f"/api/ticket/corp/{issue['id']}")
+    assert reply.status == 400 and "tickets.example.yml" in data(reply)["error"]

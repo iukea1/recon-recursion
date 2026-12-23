@@ -39,13 +39,15 @@ Click a picture for details.
 |---|---|
 | [![Exposure map and priorities](docs/images/ui-map.png)](docs/exposure-map.md)<br>**[Exposure map and priorities](docs/exposure-map.md)**<br>Where each exposure came from, and what to fix first | [![Fix it and prove it](docs/images/ui-fixed.png)](docs/fix-and-prove.md)<br>**[Fix it and prove it](docs/fix-and-prove.md)**<br>Steps to close it, and a check that proves the fix |
 | [![Are we affected?](docs/images/ui-affected.png)](docs/affected.md)<br>**[Are we affected?](docs/affected.md)**<br>Search your systems for a CVE or product | [![Your own rules](docs/images/ui-rule.png)](docs/exposure-rules.md)<br>**[Your own rules](docs/exposure-rules.md)**<br>Say what must never be on the internet |
+| [![Worse together](docs/images/ui-paths.png)](docs/attack-paths.md)<br>**[Worse together](docs/attack-paths.md)**<br>Small problems that add up to a big one | [![Owners and tickets](docs/images/ui-owner.png)](docs/owners-and-tickets.md)<br>**[Owners and tickets](docs/owners-and-tickets.md)**<br>Each problem to its team, in Jira, ServiceNow or GitHub |
 
 ### Stay on top of it
 
 | | |
 |---|---|
 | [![Changes between scans](docs/images/ui-changes.png)](docs/changes.md)<br>**[Changes between scans](docs/changes.md)**<br>What appeared, vanished or looks different | [![Reports and exports](docs/images/ui-report.png)](docs/reports.md)<br>**[Reports and exports](docs/reports.md)**<br>One page for management, and CSV or JSON for the rest |
-| [![Scan safely](docs/images/ui-scan.png)](docs/scanning.md)<br>**[Scan safely](docs/scanning.md)**<br>Permission, hours, speed and an emergency stop | **[Alerts, feeds and schedules](docs/alerts.md)**<br>Slack, Splunk, Elastic and cron<br><br>**[API keys](docs/api-keys.md)**<br>Find more with keys for public sources |
+| [![Audit evidence](docs/images/ui-audit.png)](docs/audit-evidence.md)<br>**[Audit evidence](docs/audit-evidence.md)**<br>What you found and closed, for PCI DSS, ISO 27001 and SOC 2 | [![Scan safely](docs/images/ui-scan.png)](docs/scanning.md)<br>**[Scan safely](docs/scanning.md)**<br>Permission, hours, speed and an emergency stop |
+| **[Alerts, feeds and schedules](docs/alerts.md)**<br>Slack, Splunk, Elastic and cron<br><br>**[API keys](docs/api-keys.md)**<br>Find more with keys for public sources<br><br>**[GitHub Action](docs/github-action.md)**<br>Scan every night, with results in the Security tab | |
 
 It also works in dark mode and [on a phone-sized screen](docs/images/ui-phone.png).
 
@@ -80,7 +82,7 @@ cp targets/example.yml targets/mycorp.yml    # then edit it
 
 ![Choosing how loud a scan is](docs/images/ui-scan.png)
 
-**3. Scan again later** to see what changed. You can [schedule it](docs/alerts.md#scan-on-a-schedule).
+**3. Scan again later** to see what changed. You can [schedule it](docs/alerts.md#scan-on-a-schedule), or let [GitHub run it](docs/github-action.md).
 
 > [!IMPORTANT]
 > Only scan systems you own or have written permission to test. The scope file records that permission. It does not replace it.
@@ -121,6 +123,10 @@ Everything also works without the app.
 | `... \| ./bbot.sh cloud mycorp --add` | [Compare what is exposed](docs/cloud-match.md) with your cloud accounts |
 | `./bbot.sh report mycorp` | [Write the one-page report](docs/reports.md) |
 | `./bbot.sh feed mycorp` | [Send issue changes](docs/alerts.md) to Splunk or Elastic. Add `--print` for JSON |
+| `./bbot.sh paths mycorp` | [Show problems that are worse together](docs/attack-paths.md) |
+| `./bbot.sh owners mycorp "*.shop.mycorp.com" "Payments"` | [Say who closes what](docs/owners-and-tickets.md) |
+| `./bbot.sh tickets mycorp --min 60 --update` | [Open and update tickets](docs/owners-and-tickets.md) in Jira, ServiceNow or GitHub |
+| `./bbot.sh evidence mycorp --csv` | [Write audit evidence](docs/audit-evidence.md) |
 | `./bbot.sh diff mycorp` | [Compare the last two scans](docs/changes.md) |
 | `./bbot.sh stop` and `resume` | [Block all scans](docs/scanning.md), and allow them again |
 | `./bbot.sh check` and `keys` | Check your scope files and rules, and see which [API keys](docs/api-keys.md) are set |

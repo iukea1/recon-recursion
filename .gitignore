@@ -1,6 +1,7 @@
 # BBOT config, API keys and scan output
 custom_bbot/
 secrets.yml
+tickets.yml
 .env
 scans/
 *.sqlite3

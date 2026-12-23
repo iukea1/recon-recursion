@@ -95,6 +95,15 @@ companies:
     certificates:
       - {host: shop.northwind-robotics.example, org: "", domains: [northwind-robotics.example, northwind-parts.example]}
       - {host: www.tinkerfox.example, org: "Tinkerfox, Inc.", domains: [tinkerfox.example, tinkerfox-cloud.example]}
+    owners:
+      "*.tinkerfox.example": Tinkerfox IT
+      shop.northwind-robotics.example: Web team
+      staging-shop.northwind-robotics.example: Web team
+      northwind-robotics.example: Email team
+      "tag:Berlin office": Berlin IT
+    tickets:
+      - {host: files, module: nuclei}
+      - {host: dev, module: git, told: open}
     tracked:
       - {hosts: [shop.northwind-robotics.example], mine: "yes", tags: [Crown jewel, Payments]}
       - {hosts: [portal.northwind-robotics.example, sso.northwind-robotics.example], tags: [Customers]}

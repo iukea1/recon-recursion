@@ -17,7 +17,7 @@ EFFORT = {"minutes": "Minutes", "hours": "Hours", "days": "Days"}
 
 # The look of a nautical chart, like the UI: hairlines, flat sea tints and one magenta mark.
 STYLE = """
-@page { size: A4; margin: 13mm }
+@page { size: A4; margin: 10mm 12mm }
 * { box-sizing: border-box; margin: 0 }
 body { font: 14px/1.45 Archivo, Arial, sans-serif; color: #16242b; background: #fff; font-variant-numeric: tabular-nums;
   -webkit-print-color-adjust: exact; print-color-adjust: exact }
@@ -59,7 +59,7 @@ dd { margin: 0; overflow-wrap: anywhere }
   body { font-size: 11px }
   main { max-width: none; padding: 0 }
   h1 { font-size: 19px }
-  h2 { font-size: 13px; margin: 13px 0 4px }
+  h2 { font-size: 13px; margin: 10px 0 3px }
   .lead { font-size: 13px; margin: 4px 0 10px }
   .numbers { padding: 7px 0 }
   .numbers b { font-size: 24px }
@@ -67,6 +67,7 @@ dd { margin: 0; overflow-wrap: anywhere }
   .score { font-size: 14px; min-width: 30px; padding: 0 5px }
   td { padding: 5px 12px 5px 0 }
   li { padding: 2px 0 }
+  svg { height: 100px }
 }
 @media (max-width: 640px) {
   main { padding: 20px 16px }
@@ -172,6 +173,19 @@ def _top(issues):
     return f"<table><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>"
 
 
+def _paths(state):
+    """The two worst ways in which problems add up, each in one line, so that the report stays on one page."""
+    hosts, first = {i["id"]: i["host"] for i in state["issues"]}, {}
+    for path in state["paths"]:
+        first.setdefault(path["title"], path)
+    rows = []
+    for path in list(first.values())[:2]:
+        names = list(dict.fromkeys(hosts[key] for key in (path["start"], *path["others"])))
+        more = f" and {len(names) - 2} more" if len(names) > 2 else ""
+        rows.append(f"<strong>{escape(path['title'])}</strong><small>{escape(', '.join(names[:2]))}{more}</small>")
+    return f"<h2>Worse together</h2>{_list(rows, '')}" if rows else ""
+
+
 def _what(issue):
     return f"{issue['playbook']['title']} on {issue['host'] or issue['place']}"
 
@@ -229,7 +243,7 @@ def html(state):
 {_top(unresolved)}
 <div class="columns">
 <section><h2>Recently fixed</h2>{_list(done[:TOP], "Nothing has been confirmed as fixed yet.")}</section>
-<section><h2>What this report may miss</h2>{_list(blind, "The latest scan ran without gaps.")}</section>
+<section>{_paths(state)}<h2>What this report may miss</h2>{_list(blind, "The latest scan ran without gaps.")}</section>
 </div>
 <h2>Scope and permission</h2>
 <dl>{"".join(f"<dt>{key}</dt><dd>{escape(str(value))}</dd>" for key, value in scope)}</dl>
