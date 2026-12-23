@@ -94,5 +94,7 @@ status() { curl -s -o /dev/null -w '%{http_code}' --noproxy '*' "$@"; }
 link="$(grep -o "http://[^ ]*token=[^ ]*" "$work/ui.txt")"
 expect "the link opens it" test "$(status -L -c "$work/jar" -b "$work/jar" "$link")" = 200
 expect "it shows the scans" sh -c "curl -s --noproxy '*' -b '$work/jar' http://127.0.0.1:$port/api/state/lab | grep -q staging.lab.test"
+mine() { test -z "$(find "$RECON_DATA" -name ".new-*" -prune -o ! -user "$(id -u)" -print)"; }
+expect "every file belongs to the current user" mine
 expect "nobody else gets in" test "$(status "http://127.0.0.1:$port/api/targets")" = 401
 echo "Lab passed."

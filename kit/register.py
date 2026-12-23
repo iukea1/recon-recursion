@@ -25,7 +25,7 @@ import shutil
 import statistics
 from urllib.parse import urlsplit
 
-from . import KitError, model
+from . import KitError, hand_over, model
 
 FINDING = ("name", "module", "severity", "confidence", "host", "port", "url", "place", "description", "cves", "path")
 UNRESOLVED = ("open", "unseen")
@@ -68,6 +68,7 @@ def _opened(target):
         after = _dump(register)
         if after != before or not intact:
             _save(path, after, intact)
+    hand_over(path, path.with_suffix(".lock"), path.with_suffix(".json.bak"))
 
 
 def _dump(register):

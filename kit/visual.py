@@ -14,7 +14,7 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import jpeg, model
+from . import hand_over, jpeg, model
 
 GRID = 32
 CACHE = "shots.json"
@@ -152,6 +152,7 @@ class Shots:
             with os.fdopen(handle, "w") as out:
                 json.dump({"version": CACHE_VERSION, "shots": self.used}, out)
             os.replace(temporary, self.path)
+            hand_over(self.path)
         except OSError:
             pass  # only a cache
 

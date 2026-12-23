@@ -9,7 +9,7 @@ import re
 import zoneinfo
 from dataclasses import dataclass
 
-from . import KitError, model
+from . import KitError, hand_over, model
 
 KEYS = {"hours", "days", "timezone", "max_requests_per_second"}
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -204,6 +204,7 @@ def stop(target=None):
     flag = _flag(target)
     flag.parent.mkdir(parents=True, exist_ok=True)
     flag.touch()
+    hand_over(flag)
 
 
 def resume(target=None):

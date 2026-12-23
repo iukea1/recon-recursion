@@ -18,7 +18,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from functools import cached_property
 
-from . import KitError, model
+from . import KitError, hand_over, model
 
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 EPSS_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
@@ -273,8 +273,10 @@ def _replace(name, write, found):
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".new-", dir=folder) as scratch:
         path = model.Path(scratch) / name
+        hand_over(path.parent)  # so that it can be deleted if this gets killed
         write(path, found)
         os.replace(path, folder / name)
+    hand_over(folder / name)
 
 
 def refresh():

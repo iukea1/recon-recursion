@@ -1,5 +1,6 @@
 """The life of an issue, told with tiny scan folders. Days are in January 2026."""
 
+import os
 import datetime as dt
 import json
 import multiprocessing
@@ -550,3 +551,13 @@ def test_two_processes_at_once(world):
     for worker in workers:
         worker.join(30)
     assert len({note["text"] for note in only()["notes"]}) == 40
+
+
+def test_files_written_in_the_container_go_to_the_user(world, monkeypatch):
+    given = {}
+    monkeypatch.setenv("RECON_OWNER", "1234:99")
+    monkeypatch.setattr(os, "chown", lambda path, *owner: given.update({path.name: owner}))
+    scan(1, *PLACE, finding())
+    register.sync("a")
+    assert {"register.json", "register.lock", "a", "state"} <= given.keys()
+    assert set(given.values()) == {(1234, 99)}
