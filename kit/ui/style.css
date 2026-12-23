@@ -299,3 +299,16 @@ main { view-transition-name: view; background: var(--bg); } /* opaque, so that t
   .counts { grid-template-columns: 1fr 1fr; gap: 14px; } #toasts { left: 16px; bottom: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; transition: none !important; } }
+
+/* companies and the domains that may be theirs */
+.grid.lines { display: block; }
+.claim { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.claim .grow { flex: 1 1 260px; min-width: 0; }
+.claim .host { font-size: 18px; font-weight: 600; }
+.claim .soft { font-size: 14px; }
+.kin .row { min-height: 42px; }
+.kin .row::before { content: ""; flex: none; width: calc(var(--deep) * 22px); height: 1px; background: var(--line); margin-right: -4px; }
+.kin .row[style*="deep: 0"]::before { display: none; }
+.kin .gone .grow { text-decoration: line-through; text-decoration-color: var(--faint); }
+.off { color: var(--route); }
+@media (max-width: 780px) { .claim .grow { flex-basis: 100%; } }

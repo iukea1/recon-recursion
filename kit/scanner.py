@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from . import PRESETS, KitError, diff, gate, health, model, rules, scope
+from . import PRESETS, KitError, cloud, diff, gate, health, model, ranges, rules, scope
 
 LOOK_EVERY = 0.5  # seconds between looks at the stop flags and the clock
 KNOCK_SECONDS = 6
@@ -71,6 +71,8 @@ def run(target, profile, *, alerts=False, feed=False, server=False, extra=(), pr
 
     found = register.sync(target)
     intel.keep_fresh(emit)
+    if cloud.load(target):
+        ranges.keep_fresh(emit)
     visual.compare(target)  # reading screenshots is slow, and the result is kept for the page
     if alerts:
         slack.send(found, name, baked.config["modules"]["slack"]["webhook_url"], emit)
@@ -257,6 +259,7 @@ def _add_checks(allowed, scan_dir, modules, active, known, own_rules):
     kit = {"modules": sorted(modules | set(found["ran"]) | set(own_rules)), "failed": found["failed"]}
     kit["findings"] = found["findings"] + rules.findings(own_rules, snap)
     kit["silent"] = found.get("silent", [])
+    kit["certificates"] = found.get("certificates", [])
     kit["rules"] = rules.marks(own_rules)
     _write(scan_dir / model.EXTRA, json.dumps(kit, indent=1))
 

@@ -10,32 +10,45 @@ const RETIRE = { parked: "Parked", broken: "Broken", "default-page": "Default pa
 
 // ---- assets ----
 
+const STRAY = ["missing", "dangling"];
 const keep = { query: "", filter: "all" };
 
 export function assetsView(s, { openIssue }) {
   const retire = new Map(s.retire.map((r) => [r.host, r]));
-  const filters = [["all", "All", () => true], ["issues", "Exposed", (a) => a.open_issues], ["new", "New", (a) => a.new], ["retire", "Could be shut down", (a) => retire.has(a.host)]];
+  const filters = [["all", "All", () => true], ["issues", "Exposed", (a) => a.open_issues], ["new", "New", (a) => a.new], ["retire", "Could be shut down", (a) => retire.has(a.host)], ["cloud", "Not in your cloud", (a) => STRAY.includes(a.cloud?.verdict)]];
+  const unseen = s.cloud?.unseen || [];
   const grid = h("div", { class: "grid" }), chips = h("div", { class: "filters" }), more = h("div");
   const made = new Map(); // kept, so that pictures don't load again and cards can slide
   let shown = 48;
-  const list = () => s.assets.filter(filters.find(([f]) => f === keep.filter)[2]).filter((a) => !keep.query || `${a.host} ${a.ips} ${a.tech.map((t) => t.name)} ${a.sites.map((x) => x.title)}`.toLowerCase().includes(keep.query))
+  const list = () => s.assets.filter((filters.find(([f]) => f === keep.filter) || filters[0])[2]).filter((a) => !keep.query || `${a.host} ${a.ips} ${a.tech.map((t) => t.name)} ${a.sites.map((x) => x.title)}`.toLowerCase().includes(keep.query))
     .sort((a, b) => b.top_score - a.top_score || !!b.sites[0]?.screenshot - !!a.sites[0]?.screenshot || a.host.localeCompare(b.host));
   const paint = () => {
-    const all = list();
-    fill(chips, ...filters.map(([f, label, test]) => [f, label, s.assets.filter(test).length]).filter(([f, , n]) => n || f === "all").map(([f, label, n]) => h("button", { "aria-pressed": String(keep.filter === f), onclick: () => { keep.filter = f; shown = 48; paint(); } }, label, h("span", { class: "num" }, n))));
+    const only = keep.filter === "unseen" && unseen.length;
+    const all = only ? [] : list();
+    fill(chips, ...[...filters.map(([f, label, test]) => [f, label, s.assets.filter(test).length]), ["unseen", "Only in your cloud", unseen.length]].filter(([f, , n]) => n || f === "all").map(([f, label, n]) => h("button", { "aria-pressed": String(keep.filter === f), onclick: () => { keep.filter = f; shown = 48; paint(); } }, label, h("span", { class: "num" }, n))));
     underline("assets", chips.querySelector('[aria-pressed="true"]'));
     const card = (a) => {
       const site = a.sites.find((x) => x.screenshot) || a.sites[0], old = retire.get(a.host);
       return h("button", { class: "asset", onclick: () => assetSheet(s, a.host, { openIssue }) },
         h("div", { class: "shot" }, site?.screenshot ? shot(site.screenshot) : h("span", { class: "soft" }, "No website"), a.open_issues ? scoreMark(a.top_score) : null),
         h("div", { class: "host cut" }, a.host),
-        h("div", { class: "soft cut" }, [a.new && "New", old && (RETIRE[old.kind] || "Unused"), ...a.tech.slice(0, 2).map((t) => t.name), !a.tech.length && a.ports.length && plural(a.ports.length, "open port")].filter(Boolean).join(", ")));
+        h("div", { class: "soft cut" }, [a.new && "New", old && (RETIRE[old.kind] || "Unused"), a.cloud?.verdict === "missing" && "Not in your cloud", a.cloud?.verdict === "dangling" && "Check DNS", ...a.tech.slice(0, 2).map((t) => t.name), !a.tech.length && a.ports.length && plural(a.ports.length, "open port")].filter(Boolean).join(", ")));
     };
+    grid.classList.toggle("lines", !!only);
+    if (only) return fill(more), rearrange(grid, () => fill(grid, onlyInCloud(unseen)));
     rearrange(grid, () => fill(grid, all.slice(0, shown).map((a) => made.get(a.host) || made.set(a.host, card(a)).get(a.host)), all.length ? null : h("div", { class: "empty" }, "No match")));
     fill(more, ...(all.length > shown ? [h("button", { class: "btn", onclick: () => { shown += 96; paint(); } }, `Show more (${all.length - shown})`)] : []));
   };
   paint();
   return h("div", { class: "wrap" }, h("div", { class: "tools" }, chips, h("span", { class: "grow" }), h("input", { type: "search", placeholder: "Host, address, software", value: keep.query, "aria-label": "Filter assets", oninput: (e) => { keep.query = e.target.value.trim().toLowerCase(); shown = 48; paint(); } })), grid, more);
+}
+
+function onlyInCloud(unseen) {
+  const rows = unseen.filter((u) => !keep.query || `${u.name} ${u.kind} ${u.where}`.toLowerCase().includes(keep.query));
+  return h("div", { class: "rows" }, rows.length ? rows.map((u) => h("div", { class: "row" },
+    h("span", { class: "grow cut" }, h("span", { class: "host" }, u.name), h("span", { class: "soft host" }, u.where)),
+    u.in_scope ? null : h("span", { class: "soft", tabindex: 0, tip: "Your scope file doesn't cover it, so scans never look at it" }, "Out of scope"),
+    h("span", { class: "soft" }, u.kind === "address" ? "Address" : u.kind))) : h("div", { class: "empty" }, "No match"));
 }
 
 export function assetSheet(s, host, { openIssue, onclose }) {
@@ -47,6 +60,7 @@ export function assetSheet(s, host, { openIssue, onclose }) {
     h("header", null, h("h2", { class: "grow host" }, a.host), h("button", { class: "btn square", "aria-label": "Close", onclick: () => box.dismiss() }, icon("close"))),
     site?.screenshot ? h("div", { class: "shot" }, shot(site.screenshot, `Screenshot of ${site.url}`)) : null,
     old ? h("div", { class: "state warn" }, old.reason) : null,
+    a.cloud ? h("div", { class: STRAY.includes(a.cloud.verdict) ? "state warn" : "soft" }, a.cloud.text) : null,
     issues.length ? h("div", { class: "rows" }, issues.map((i) => h("button", { class: "row", onclick: () => box.dismiss().then(() => openIssue(i.id)) }, scoreMark(i.score.value), h("span", { class: "grow cut" }, i.playbook?.title || i.name)))) : null,
     h("div", { class: "stack" }, h("h3", null, "Found through"), trail(a.path, s.target.targets)),
     a.tech.length ? h("div", { class: "stack" }, h("h3", null, "Runs"), h("p", null, a.tech.map((t) => `${t.name} ${t.version || ""}`.trim()).join(", "))) : null,

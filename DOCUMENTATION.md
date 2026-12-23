@@ -16,6 +16,8 @@ How every part of this repo works and how the parts connect. For a first scan, r
 - [Checks of our own](#checks-of-our-own)
 - [Suggestions: looks and leftovers](#suggestions-looks-and-leftovers)
 - [Are we affected?](#are-we-affected)
+- [Companies you own](#companies-you-own)
+- [Cloud match](#cloud-match)
 - [The page](#the-page)
 - [Report and exports](#report-and-exports)
 - [The demo company](#the-demo-company)
@@ -64,6 +66,8 @@ It is a set of small Python modules and one local web page. There is no database
 | `kit/playbook.py`, `kit/playbooks.yml` | How to close each kind of finding |
 | `kit/visual.py`, `kit/jpeg.py`, `kit/retire.py` | Changed looks, and sites that could be shut down |
 | `kit/affected.py` | "Are we affected by this CVE or product?" |
+| `kit/family.py` | Companies yours owns, and domains that may be theirs |
+| `kit/cloud.py`, `kit/ranges.py` | Your cloud exports compared with what is exposed, and the providers' address lists |
 | **Showing** | |
 | `kit/view.py` | Everything about one target as plain data; feeds the next three |
 | `kit/web.py`, `kit/ui/` | The local page: server, and browser code without a framework |
@@ -93,7 +97,7 @@ flowchart LR
     diff --> view
     score --> view
     playbook --> view
-    more["visual, retire"] --> view
+    more["visual, retire, family, cloud"] --> view
     intel --> score
     view --> web --> ui[kit/ui]
     view --> report
@@ -401,6 +405,64 @@ All conditions in one `when` must match. A list of conditions means that any of 
 
 Search for a CVE or a product in the page, or run `./bbot.sh affected mycorp CVE-2024-3400`. The answer comes from saved scans; nothing is contacted. *Likely* means a scan saw it. *Worth checking* means that it fits, but the version is unknown or only the product matches. No match is not proof of safety: a scan sees only what is visible from outside.
 
+## Companies you own
+
+`./bbot.sh family mycorp "My Company"` lists the companies yours owns and domains that may be yours. The name is needed once; later runs refresh the answer. If several companies share the name, the kit shows their Wikidata numbers, and you use yours: `family mycorp Q95`.
+
+**Where it comes from.** The whole ownership graph of [Wikidata](https://www.wikidata.org) (CC0, about 7 MB, once a week) is downloaded and searched on your computer. Neither your company nor any domain is sent anywhere. The certificate check of `standard` and `full` scans also records which domains share a certificate and whom it was issued to.
+
+| Shown as | Because |
+|---|---|
+| Likely yours | It is the website of a company you own, or on a certificate issued to one and shared with a domain in your scope |
+| Possibly yours | It shares a certificate with you, or a company you own has only a page there, or another company uses it too |
+| Not shown | It is in a scope file, on the blacklist, set aside with "Not ours", a hosting service, or on a certificate with more than ten domains |
+
+A sold company stays in the list, crossed out, but its domains are not suggested. A dissolved one still counts, because its domains can outlive it. Similar names are never evidence.
+
+A suggestion is not permission. Nothing is scanned and no scope file changes until you do it. Wikidata is written by volunteers: small companies are often missing, and a missing company says nothing. The result is kept in `state/<target>/family.json`.
+
+## Cloud match
+
+`./bbot.sh cloud mycorp --add` reads what your cloud accounts say you own and compares it with the scans. The kit never logs in anywhere. You run a read-only command and pipe in its output:
+
+```bash
+# AWS, one account, every region. Send all regions in one go: a new export replaces the last one.
+for r in $(aws ec2 describe-regions --query 'Regions[].RegionName' --output text); do
+  aws ec2 describe-network-interfaces --region "$r" --output json
+  aws ec2 describe-addresses --region "$r" --output json
+  aws elbv2 describe-load-balancers --region "$r" --output json
+  aws rds describe-db-instances --region "$r" --output json
+done | ./bbot.sh cloud mycorp --add
+aws cloudfront list-distributions --output json | ./bbot.sh cloud mycorp --add
+aws route53 list-resource-record-sets --hosted-zone-id ZONE --output json | ./bbot.sh cloud mycorp --add
+
+# Azure, up to 1,000 resources
+az graph query --first 1000 -q "resources | where type in~ ('microsoft.network/publicipaddresses','microsoft.web/sites','microsoft.cdn/profiles/afdendpoints','microsoft.cdn/profiles/endpoints','microsoft.network/trafficmanagerprofiles','microsoft.storage/storageaccounts','microsoft.app/containerapps','microsoft.sql/servers') | project id, type, location, subscriptionId, ip=properties.ipAddress, fqdn=properties.dnsSettings.fqdn, host=properties.defaultHostName, hosts=properties.hostNames, endpoint=properties.hostName, tm=properties.dnsConfig.fqdn, sql=properties.fullyQualifiedDomainName, app=properties.configuration.ingress.fqdn, blob=properties.primaryEndpoints.blob, web=properties.primaryEndpoints.web, pna=properties.publicNetworkAccess" -o json | ./bbot.sh cloud mycorp --add
+az network list-service-tags --location westeurope -o json | ./bbot.sh cloud mycorp --add   # Azure's address ranges
+az network dns record-set list -g GROUP -z ZONE -o json | ./bbot.sh cloud mycorp --add
+
+# Google Cloud
+gcloud asset list --organization=ORG_ID --content-type=resource --asset-types=compute.googleapis.com/Instance,compute.googleapis.com/Address,compute.googleapis.com/GlobalAddress,compute.googleapis.com/ForwardingRule,compute.googleapis.com/GlobalForwardingRule,run.googleapis.com/Service,sqladmin.googleapis.com/Instance,dns.googleapis.com/ResourceRecordSet --format=json | ./bbot.sh cloud mycorp --add
+
+# Cloudflare
+curl -s -H "Authorization: Bearer $TOKEN" "https://api.cloudflare.com/client/v4/zones/ZONE/dns_records?per_page=5000" | ./bbot.sh cloud mycorp --add
+```
+
+The output of an AWS Config aggregator query (`select-aggregate-resource-config`), which covers many accounts at once, is read too. Read-only roles are enough: `SecurityAudit` at AWS, Reader at Azure, `roles/cloudasset.viewer` at Google, and DNS Read at Cloudflare.
+
+Only addresses, host names, types, ids, accounts and regions are kept, in `state/<target>/cloud.json`. TXT records, tags, descriptions and settings can hold secrets and are dropped at once. `--forget` deletes everything.
+
+| Answer | Means |
+|---|---|
+| In your account | The address, or the name the DNS record points to, is in the export |
+| Not in the accounts you exported | It runs at that provider. An account may be missing from the export, or someone else runs it for you |
+| Check this DNS record | It points to a provider's host name that your export doesn't have. If nobody owns that name, someone else might claim it |
+| Shared | Behind a CDN or similar, where many customers have the same address |
+| Unknown | The export has no such things for that provider or region, has more pages, or is over 7 days apart from the scan. The reason is shown |
+| Only in your cloud | It is public in the export, but no scan has seen it. The page also says when your scope file doesn't cover it. An export is no permission to scan |
+
+Which provider an address belongs to comes from the lists that AWS, Google and Cloudflare publish, downloaded whole once a week. Azure's has no fixed address, so add it with the command above.
+
 ## The page
 
 `./bbot.sh ui` prints a link to a page that only this computer can open.
@@ -409,6 +471,7 @@ Search for a CVE or a product in the page, or run `./bbot.sh affected mycorp CVE
 |---|---|
 | Exposure | The map and the "Fix first" list. Each band on the map is one discovery step away from your domain; diamonds are issues |
 | Assets | Every host with screenshot, software and issues |
+| Companies | Domains you may have missed, and the companies behind them |
 | Changes | Before and after pictures, and what appeared or vanished |
 | Report | The trend, key figures and downloads |
 
@@ -431,9 +494,10 @@ Every profile can be started from here. `full`, and any other profile that is as
 | `GET /export/<target>/<file>`, `/shot/<target>/<scan>/<file>` | Downloads and screenshots |
 | `POST /api/scan/<target>`, `/api/verify/<target>/<id>` | Start a job; one at a time |
 | `POST /api/issue/<target>/<id>` | `accept`, `reopen`, `assign`, `note`, `close` |
+| `POST /api/domain/<target>` | Set a suggested domain aside, or restore it |
 | `POST /api/stop`, `/api/resume` | Emergency stop |
 
-**The browser code** in `kit/ui/` is plain JavaScript modules and one stylesheet, with no build step: `app.js` (navigation and state), `map.js` (the canvas), `issue.js` (an issue card), `views.js` (assets, changes, report), `scan.js` (starting and watching), `ui.js` (small helpers), `motion.js` (how things move). The look follows nautical charts: flat depth tints, ruled lines, and magenta for routes and notes. Things have weight: what opens comes out of what you pressed, and what closes drops back there. Colors are variables at the top of `style.css`, one set per theme.
+**The browser code** in `kit/ui/` is plain JavaScript modules and one stylesheet, with no build step: `app.js` (navigation and state), `map.js` (the canvas), `issue.js` (an issue card), `views.js` (assets, changes, report), `companies.js`, `scan.js` (starting and watching), `ui.js` (small helpers), `motion.js` (how things move). The look follows nautical charts: flat depth tints, ruled lines, and magenta for routes and notes. Things have weight: what opens comes out of what you pressed, and what closes drops back there. Colors are variables at the top of `style.css`, one set per theme.
 
 ## Report and exports
 
@@ -566,4 +630,5 @@ It also breaks an exposure rule, and proves it kept again. Then it closes the fi
 - Matching a CVE to a product works for CVEs on the KEV list. For others, only what a scan reported can be matched.
 - A site that stops accepting connections isn't suggested for shutdown until its name stops resolving.
 - `retirejs` needs `raw.githubusercontent.com`. If it is unreachable, BBOT ends the `standard` or `full` scan.
+- The cloud commands follow the providers' documentation and were tested with sample output, not with real accounts. An account you never export can't be noticed; its systems show as "not in the accounts you exported".
 - Slack, Splunk and Elastic delivery and scans over the public internet have not been tested as part of this repo. The lab covers the rest offline.

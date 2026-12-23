@@ -19,7 +19,8 @@ from .diff import SCAN_DIR, in_scope
 SCANS = Path(os.environ.get("RECON_SCANS", "~/.bbot/scans")).expanduser()
 STATE = Path(os.environ.get("RECON_STATE", "~/.recon")).expanduser()
 EXTRA = "kit.json"  # written by the kit: {"modules": [all that ran], "findings": [...], "failed": {check: reason},
-# "silent": ["host:port" without a readable certificate], "rules": {module: version}}
+# "silent": ["host:port" without a readable certificate], "rules": {module: version},
+# "certificates": [{host, org, domains}]}
 VERIFY = "verify-"  # profile prefix of proof-of-fix scans; they never count as regular scans
 SEVERITIES = ("INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL")
 CVE = re.compile(r"CVE-\d{4}-\d{4,7}", re.I)
@@ -45,6 +46,7 @@ class Snapshot:
     tech_paths: dict = field(default_factory=dict)  # (origin, name, version) -> path
     findings: list = field(default_factory=list)  # see `finding`
     rules: dict = field(default_factory=dict)  # "rule-<id>" -> which version of the rule was checked
+    certificates: list = field(default_factory=list)  # [{host, org, domains}]
     silent: frozenset = frozenset()  # "host:port" where the certificate check got no certificate to read
 
     @property
@@ -235,6 +237,7 @@ def load(scan_dir):
         snap.findings += added.get("findings", [])
         snap.silent = frozenset(added.get("silent") or ())
         snap.rules = added.get("rules") or {}
+        snap.certificates = added.get("certificates") or []
         # BBOT records presets and flags, not always every module they resolve to.
         snap.modules = sorted(set(snap.modules) | set(added.get("modules", [])))
     snap.findings = list({f["id"]: f for f in snap.findings}.values())

@@ -288,6 +288,18 @@ def test_an_issue_can_be_assigned(client):
     assert client.post("/api/issue/corp/000000000000", {"action": "reopen"}).status == 400
 
 
+def test_a_suggested_domain_can_be_set_aside_but_never_scanned(client, world):
+    scopes = {f: f.read_bytes() for f in (world / "targets").glob("*.yml")}
+    reply = data(client.post("/api/domain/corp", {"domain": "brand.com", "ours": False}))
+    assert reply["not_ours"] == ["brand.com"]
+    assert data(client.get("/api/state/corp"))["family"]["not_ours"] == ["brand.com"]
+    assert data(client.post("/api/domain/corp", {"domain": "brand.com", "ours": True}))["not_ours"] == []
+    assert scopes and scopes == {f: f.read_bytes() for f in (world / "targets").glob("*.yml")}
+    for wrong in ({"domain": "../x", "ours": False}, {"domain": ["a.com"], "ours": False}, {"domain": "brand.com"}):
+        assert client.post("/api/domain/corp", wrong).status == 400
+    assert client.post("/api/domain/nobody", {"domain": "brand.com", "ours": False}).status == 404
+
+
 def test_errors_do_not_leak_details(client, monkeypatch):
     def broken(*_):
         raise RuntimeError("/secret/path")

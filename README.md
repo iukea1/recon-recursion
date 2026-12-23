@@ -60,6 +60,22 @@ A new vulnerability is in the news. Type its CVE number or a product name, and s
 
 ![Search results for a CVE: likely affected systems and ones worth checking](docs/images/ui-affected.png)
 
+### Find companies and domains you forgot
+
+Name your company once. The kit lists what it owns, what it sold, and the domains that may be yours but no scan covers. It reads a public list as a whole, so nobody learns who you are looking at. Nothing is scanned until you give permission.
+
+![Domains that may belong to subsidiaries, with the evidence, above the tree of companies](docs/images/ui-companies.png)
+
+[How it decides](DOCUMENTATION.md#companies-you-own)
+
+### Compare with your cloud
+
+Systems that run at a cloud provider but in none of your accounts, and systems in your accounts that no scan has seen. Works with AWS, Azure, Google Cloud and Cloudflare. The kit never gets a key: you run a read-only command and pipe in its output.
+
+![A staging shop that runs at AWS, but not in the exported accounts](docs/images/ui-cloud.png)
+
+[Export commands](DOCUMENTATION.md#cloud-match)
+
 ### Set your own rules
 
 Say what must never be on the internet, such as databases, remote desktops or admin tools. Six rules are included, and a new one is a few lines of text. A broken rule becomes an exposure with your own steps to close it.
@@ -162,6 +178,8 @@ Everything also works without the app.
 | `./bbot.sh issues mycorp` | List what to fix, most urgent first |
 | `./bbot.sh verify mycorp <issue>` | Check whether one issue is fixed |
 | `./bbot.sh affected mycorp CVE-2021-41773` | Search saved scans for a CVE or product |
+| `./bbot.sh family mycorp "My Company"` | List the companies yours owns, and domains that may be yours |
+| `... \| ./bbot.sh cloud mycorp --add` | Compare what is exposed with your cloud accounts |
 | `./bbot.sh report mycorp` | Write the one-page report |
 | `./bbot.sh feed mycorp` | Send issue changes to Splunk or Elastic. Add `--print` for JSON |
 | `./bbot.sh diff mycorp` | Compare the last two scans |

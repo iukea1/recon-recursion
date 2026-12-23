@@ -20,7 +20,7 @@ This repo wraps the BBOT scanner so that scans stay inside a written scope, and 
 | Try the page with made-up data; contacts nobody | `./bbot.sh demo` |
 | After changing `bbot.sh`, `scanner.py`, `diff.py`, `presets/lab.yml` or `.bbot-version` | `make lab` (under a minute once the image is downloaded) |
 | One test | `.venv/bin/python -m pytest tests/test_gate.py -k expired` |
-| Machine-readable output | `check`, `keys`, `diff`, `issues` and `affected` accept `--json` on stdout; logs go to stderr |
+| Machine-readable output | `check`, `keys`, `diff`, `issues`, `affected`, `family` and `cloud` accept `--json` on stdout; logs go to stderr |
 
 Without Docker, prefix `RECON_ENGINE=local PYTHON=.venv/bin/python` to use every command except real scans.
 
@@ -32,6 +32,7 @@ Without Docker, prefix `RECON_ENGINE=local PYTHON=.venv/bin/python` to use every
 - Starting BBOT, for scans and rechecks: `kit/scanner.py`. Checks BBOT doesn't have: `kit/checks.py`.
 - What may never be exposed: `rules/*.yml`, read by `kit/rules.py`.
 - Slack messages: `kit/alerts.py`. Splunk, Elastic and JSON lines: `kit/feeds.py`.
+- Companies we own and domains that may be theirs: `kit/family.py`. Cloud exports: `kit/cloud.py`, with the providers' address lists in `kit/ranges.py`.
 - Reading scan folders: `kit/model.py`. Other modules use its `Snapshot`. Only `kit/diff.py` also reads `output.json`.
 - What we know about an issue over time: `kit/register.py`. How urgent it is: `kit/score.py`. How to close it: `kit/playbooks.yml`.
 - What the page, report and exports show: `kit/view.py` first, then `kit/ui/`, `kit/report.py` or `kit/exports.py`.
@@ -48,6 +49,9 @@ Without Docker, prefix `RECON_ENGINE=local PYTHON=.venv/bin/python` to use every
 - A changed or deleted exposure rule never proves a fix.
 - `full` scans and invasive rechecks need a person: a terminal, or the target's name typed in the page. Never add a way around it.
 - The page stays on 127.0.0.1, and every POST needs the cookie and the key.
+- A suggested domain or a cloud export is never permission: nothing from them is scanned or written to `targets/`.
+- The kit never holds cloud credentials, and keeps only addresses, names, types and ids from an export.
+- "Not in your cloud" needs a complete, recent export. Otherwise the answer is "unknown", with the reason.
 - Only whole public lists are downloaded. Never look up a single CVE, host or product at an outside service.
 - No runtime dependency beyond what the BBOT image contains (Python, PyYAML, BBOT).
 

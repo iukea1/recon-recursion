@@ -30,7 +30,7 @@ import yaml
 
 import kit
 
-from . import KitError, affected, exports, gate, intel, limits, model, register, report, scanner, scope, view
+from . import KitError, affected, exports, family, gate, intel, limits, model, register, report, scanner, scope, view
 
 PORT = 8808
 UI = Path(__file__).with_name("ui")
@@ -483,6 +483,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self._verify(target, issue, body), 202)
             case ["api", "scan", target]:
                 self._json(self._scan(self._target(target), body), 202)
+            case ["api", "domain", target]:
+                self._json(self._domain(self._target(target), body))
             case ["api", "stop" | "resume" as action]:
                 self._json(self._pause(action, body))
             case _:
@@ -583,6 +585,16 @@ class Handler(BaseHTTPRequestHandler):
         # Answer with the same shape as in State, so that the page can swap it in.
         issues = view.build(target, self.server.demo)["issues"]
         return next(issue for issue in issues if issue["id"] == issue_id)
+
+    def _domain(self, target, body):
+        """A suggested domain is not ours, or is after all. This never touches a scope file."""
+        domain, ours = body.get("domain"), body.get("ours")
+        if not isinstance(domain, str) or len(domain) > 253 or not isinstance(ours, bool):
+            raise Refusal(400, "send a domain and whether it is yours")
+        family.decide(target, domain, ours)
+        scanner._give_back(model.STATE)
+        self.server.events.send("state", {"target": target})
+        return view.build(target, self.server.demo)["family"]
 
     def _verify(self, target, issue_id, body):
         issue = next((i for i in view.build(target, self.server.demo)["issues"] if i["id"] == issue_id), None)

@@ -33,6 +33,7 @@ def state(*issues, **changes):
         "tech": [{"name": "nginx", "version": "1.2"}], "first_seen": "2026-12-01T00:00:00Z",
         "last_seen": "2026-12-20T00:00:00Z",
         "path": [{"type": "DNS_NAME", "value": "dev.corp.test", "module": "crt", "text": ""}],
+        "cloud": {"verdict": "missing", "text": "Runs at AWS"},
     }  # fmt: skip
     trend = [
         {"at": "2026-12-01T00:00:00Z", "open": 4, "new": 0, "fixed": 0},

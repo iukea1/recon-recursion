@@ -311,6 +311,14 @@ def test_certificate_problems():
     assert judge(names=["other.test"], days=-1, issuer="leaf") == everything  # one must not hide another
 
 
+def test_a_certificate_tells_whose_it_is():
+    der = certificate(names=["*.shop.example.co.uk", "www.example.com", "example.com"]).public_bytes(serialization.Encoding.DER)
+    assert checks.describe_certificate(der) == {"org": "", "domains": ["example.co.uk", "example.com"]}
+    own = certificate(issuer="leaf").public_bytes(serialization.Encoding.DER)
+    assert checks.describe_certificate(own) is None  # anyone can sign that
+    assert checks.describe_certificate(b"nonsense") is None
+
+
 def test_only_open_tls_ports_in_scope_are_visited():
     snap = make_snapshot(
         hosts={"www.example.com": ["2001:db8::1", "192.0.2.1"], "old.example.com": ["203.0.113.9"]},

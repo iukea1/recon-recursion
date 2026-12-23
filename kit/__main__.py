@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 
 from . import (
-    PRESETS, KitError, affected, check, diff, feeds, gate, intel, keys, limits, model, report, scanner, scope, view, web,
+    PRESETS, KitError, affected, check, cloud, diff, family, feeds, gate, intel, keys, limits, model, ranges, report, scanner,
+    scope, view, web,
 )  # fmt: skip
 
 
@@ -106,6 +107,66 @@ def cmd_affected(args):
         product = f"{m['name']} {m['version']}".strip()
         print(f"  {m['certainty']:8}  {_plain(m['url'] or m['host'])}  {_plain(product)}  {_plain(m['why'])}")
     print(f"{len(found['matches'])} matches for '{args.query}'. {found['note']}".rstrip())
+    return 0
+
+
+def cmd_family(args):
+    scope.load(args.target)
+    print("Reading Wikidata's list of companies (about 7 MB a week) ...", file=sys.stderr)
+    family.refresh()
+    family.update(args.target, args.company)
+    found = view.build(args.target)["family"]
+    if args.json:
+        print(json.dumps(found, indent=2))
+        return 0
+    for c in found["companies"]:
+        note = f"  (sold {c['until']})" if c["status"] == "sold" else "  (dissolved)" if c["status"] == "dissolved" else ""
+        sites = ", ".join(d["domain"] for d in c["domains"])
+        print(_plain(f"{'  ' * c['depth']}{c['name']}{note}  {sites}".rstrip()))
+    if found["domains"]:
+        print("\nDomains outside your scope files that may be yours:")
+    for d in found["domains"]:
+        print(_plain(f"  {d['certainty']:8}  {d['domain']}  {'; '.join(d['why'])}"))
+    print("\nNothing was scanned. Get permission before you add one to a scope file." if found["domains"] else
+          "\nNo other domains found in these sources.")  # fmt: skip
+    return 0
+
+
+def cmd_cloud(args):
+    scope.load(args.target)
+    if args.forget:
+        cloud.forget(args.target)
+        print("The cloud exports of this target are deleted.")
+        return 0
+    if args.add:
+        text = sys.stdin.read(cloud.MAX_INPUT + 1)
+        if len(text) > cloud.MAX_INPUT:
+            raise KitError("the export is larger than 200 MB. Send it in parts, one account at a time")
+        cloud.add(args.target, text, emit=_say)
+        ranges.keep_fresh(_say)
+    state = view.build(args.target)
+    if not state["cloud"]:
+        if args.add:
+            print("Scan this target to compare.")
+            return 0
+        raise KitError("no cloud export yet. Pipe one in with --add; DOCUMENTATION.md lists the commands")
+    hosts = {a["host"]: a["cloud"] for a in state["assets"] if a["cloud"]}
+    if args.json:
+        print(json.dumps({**state["cloud"], "hosts": hosts}, indent=2))
+        return 0
+    for verdict, title in cloud.VERDICTS.items():
+        rows = [(host, about["text"]) for host, about in hosts.items() if about["verdict"] == verdict]
+        if rows:
+            print(f"{title}: {len(rows)}")
+        if verdict != "yours":
+            for host, text in rows:
+                print(_plain(f"  {host}  {text}"))
+    if state["cloud"]["unseen"]:
+        print(f"In your cloud, not seen by a scan: {len(state['cloud']['unseen'])}")
+    for row in state["cloud"]["unseen"]:
+        print(_plain(f"  {row['name']}  {row['kind']}, {row['where']}"))
+    if state["cloud"]["no_list"]:
+        print(f"Addresses at {', '.join(state['cloud']['no_list'])} can't be recognized without the provider's list.")
     return 0
 
 
@@ -233,6 +294,15 @@ def parser():
     a.add_argument("target")
     a.add_argument("query", help="such as CVE-2024-3400 or nginx")
     a.set_defaults(run=cmd_affected)
+    o = sub.add_parser("family", help="list the companies yours owns, and domains that may be yours")
+    o.add_argument("target")
+    o.add_argument("company", nargs="?", help="its name or Wikidata number, only needed once")
+    o.set_defaults(run=cmd_family)
+    x = sub.add_parser("cloud", help="compare what is exposed with what your cloud accounts say you own")
+    x.add_argument("target")
+    x.add_argument("--add", action="store_true", help="read the output of a cloud command from standard input")
+    x.add_argument("--forget", action="store_true", help="delete what was added")
+    x.set_defaults(run=cmd_cloud)
     r = sub.add_parser("report", help="write a one-page report for management")
     r.add_argument("target")
     r.add_argument("-o", "--output", help="file name, or - for standard output (default: <target>-report.html)")
@@ -252,7 +322,7 @@ def parser():
     u.set_defaults(run=cmd_ui)
     demo = sub.add_parser("demo", help="same as ui --demo")
     demo.set_defaults(run=cmd_ui, demo=True)
-    for command in (c, k, d, i, a):
+    for command in (c, k, d, i, a, o, x):
         command.add_argument("--json", action="store_true", help="machine-readable output")
     return p
 

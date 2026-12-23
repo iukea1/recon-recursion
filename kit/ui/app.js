@@ -3,11 +3,12 @@ import { issueCard } from "./issue.js";
 import { ExposureMap } from "./map.js";
 import { FALL, calm, land, move, refuse, underline } from "./motion.js";
 import { scanDialog, liveSheet } from "./scan.js";
+import { companiesView } from "./companies.js";
 import { assetsView, changesView, reportView } from "./views.js";
 import { ago, counter, day, dialog, fill, h, hideTip, icon, plural, toast } from "./ui.js";
 
 const S = { targets: [], profiles: [], job: null, demo: false, name: null, state: null, view: "map", filter: "open", open: null };
-const VIEWS = [["map", "Exposure"], ["assets", "Assets"], ["changes", "Changes"], ["report", "Report"]];
+const VIEWS = [["map", "Exposure"], ["assets", "Assets"], ["companies", "Companies"], ["changes", "Changes"], ["report", "Report"]];
 const main = document.getElementById("main"), bar = document.getElementById("bar");
 let map = null, live = null, back = null;
 
@@ -61,8 +62,8 @@ function render(quiet) {
   }
   if (S.view === "map") home();
   else {
-    const view = { assets: assetsView, changes: changesView, report: reportView }[S.view];
-    fill(main, h("div", { class: `page${quiet === true ? " still" : ""}` }, view(S.state, { openIssue, scan })));
+    const view = { assets: assetsView, companies: companiesView, changes: changesView, report: reportView }[S.view];
+    fill(main, h("div", { class: `page${quiet === true ? " still" : ""}` }, view(S.state, { openIssue, scan, refresh: () => load(true) })));
   }
 }
 

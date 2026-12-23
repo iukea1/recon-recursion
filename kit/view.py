@@ -11,11 +11,13 @@ from urllib.parse import quote, urlsplit
 
 import kit
 
-from . import KitError, intel, limits, model, playbook, register, retire, rules, scope, score, visual
+from . import KitError, cloud, family, intel, limits, model, playbook, register, retire, rules, scope, score, visual
 
 UNRESOLVED = ("open", "unseen")  # "unseen" was not seen lately, but nothing shows that it was fixed
 MAX_NODES = 250
 MAX_ISSUES_PER_HOST = 6
+
+KEPT = ("register.json", "family.json", "cloud.json")
 
 _lock = threading.RLock()
 _states = {}  # target -> (signature, State without the parts that depend on the clock)
@@ -124,7 +126,8 @@ def _scan_signature(folder):
 
 def _signature(target):
     """Changes whenever something `_build` reads has changed."""
-    files = [kit.TARGETS / f"{target}.yml", model.STATE / target / "register.json"]
+    files = [kit.TARGETS / f"{target}.yml", *(model.STATE / target / name for name in KEPT)]
+    files += sorted(kit.TARGETS.glob("*.yml"))  # another scope file may cover a suggested domain
     files += sorted((model.STATE / "_intel").glob("*"))
     return (
         _now().date(),  # acceptances run out at midnight
@@ -197,6 +200,9 @@ def _build(allowed, issues):
     for snap in snaps:
         newest.setdefault(snap.profile, snap)
     assets = _assets(allowed, summaries, list(newest.values()), rated)
+    matched = cloud.compare(target, assets, allowed.targets, summaries[0]["at"] if summaries else None)
+    for asset in assets:
+        asset["cloud"] = matched["hosts"].get(asset["host"]) if matched else None
     scans = sorted(issues["scans"], key=lambda s: s["at"], reverse=True)
     health = scans[0]["health"] if scans else {"ok": True, "failed": {}, "skipped": {}, "blind": []}
     if damaged := len(issues.get("unreadable", ())):
@@ -206,6 +212,8 @@ def _build(allowed, issues):
         "issues": rated,
         "assets": assets,
         "map": tree(allowed, assets, rated),
+        "cloud": matched and {key: value for key, value in matched.items() if key != "hosts"},
+        "family": family.build(allowed, [c for snap in newest.values() for c in snap.certificates], _others(target)),
         "health": health,
         "trend": register.trend(issues),
         "time_to_fix": register.time_to_fix(issues),
@@ -214,6 +222,17 @@ def _build(allowed, issues):
         "retire": [{**row, "src": shot(target, row["scan"], row["screenshot"])} for row in retire.candidates(target)],
         "visual": [_with_shots(target, row) for row in visual.compare(target)],
     }
+
+
+def _others(target):
+    found = []
+    for name in names():
+        try:
+            if name != target:
+                found.append(scope.load(name, kit.TARGETS))
+        except KitError:
+            pass  # shown at that target
+    return found
 
 
 @functools.lru_cache(maxsize=None)
