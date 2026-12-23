@@ -45,7 +45,9 @@ serve dev 8080 dev.lab.test
 echo "== planting a forgotten staging server =="
 echo '<title>Lab staging</title><h1>Staging, do not index</h1>' >"$work/staging/index.html"
 printf '[core]\n\trepositoryformatversion = 0\n' >"$work/staging/.git/config"
-serve staging 8081 staging.lab.test
+serve staging 8081 staging.lab.test vpn.lab.test
+# Nothing links to vpn.lab.test, so only a person can know about it.
+"$root/bbot.sh" assets lab vpn.lab.test --confirm --tag Berlin </dev/null
 echo '<a href="http://staging.lab.test:8081/">staging</a>' >>"$work/www/index.html"
 
 "$root/bbot.sh" scan lab lab ${lab_args[@]+"${lab_args[@]}"} </dev/null
@@ -56,6 +58,12 @@ echo "== checks =="
 expect "new host is reported" grep -q '"staging.lab.test"' "$work/diff.json"
 expect "new port is reported" grep -q '"staging.lab.test:8081"' "$work/diff.json"
 expect "exposed .git folder is reported as a finding" grep -qi 'staging.lab.test:8081/.git' "$work/diff.json"
+expect "a confirmed asset is scanned although nothing links to it" grep -q '"vpn.lab.test"' "$work/diff.json"
+"$root/bbot.sh" assets lab dev.lab.test --json </dev/null >"$work/dev.json"
+expect "an asset that became a seed keeps its history" python3 -c "
+import json, sys
+about = json.load(open(sys.argv[1]))[0]
+sys.exit(not (about['mine']['seed'] and any(s['module'] == 'excavate' for s in about['path'])))" "$work/dev.json"
 expect "nothing is reported as gone" python3 -c "
 import json, sys
 sys.exit(any(k['gone'] for k in json.load(open(sys.argv[1]))['changes'].values()))" "$work/diff.json"

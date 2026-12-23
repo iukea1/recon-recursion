@@ -30,7 +30,7 @@ import yaml
 
 import kit
 
-from . import KitError, affected, exports, gate, intel, limits, model, register, report, scanner, scope, view
+from . import KitError, affected, assets, exports, family, gate, intel, limits, model, register, report, scanner, scope, view
 
 PORT = 8808
 UI = Path(__file__).with_name("ui")
@@ -483,6 +483,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self._verify(target, issue, body), 202)
             case ["api", "scan", target]:
                 self._json(self._scan(self._target(target), body), 202)
+            case ["api", "domain", target]:
+                self._json(self._domain(self._target(target), body))
+            case ["api", "asset", target]:
+                self._json(self._asset(self._target(target), body))
+            case ["api", "company", target]:
+                self._json(self._company(self._target(target), body))
             case ["api", "stop" | "resume" as action]:
                 self._json(self._pause(action, body))
             case _:
@@ -583,6 +589,51 @@ class Handler(BaseHTTPRequestHandler):
         # Answer with the same shape as in State, so that the page can swap it in.
         issues = view.build(target, self.server.demo)["issues"]
         return next(issue for issue in issues if issue["id"] == issue_id)
+
+    def _domain(self, target, body):
+        """A suggested domain is not ours, or is after all. This never touches a scope file."""
+        domain, ours = body.get("domain"), body.get("ours")
+        if not isinstance(domain, str) or len(domain) > 253 or not isinstance(ours, bool):
+            raise Refusal(400, "send a domain and whether it is yours")
+        family.decide(target, domain, ours)
+        if domain in assets.load(target):  # both lists must tell the same story
+            assets.mark(scope.load(target, kit.TARGETS), [domain], mine="" if ours else "no")
+        return self._family(target)
+
+    def _asset(self, target, body):
+        """Tags, and whether assets are ours. This never touches a scope file and starts no scan."""
+        hosts, tags, mine = body.get("hosts"), body.get("tags"), body.get("mine")
+        for texts in (hosts, tags or []):
+            if not isinstance(texts, list) or not all(isinstance(text, str) for text in texts):
+                raise Refusal(400, "send lists of texts")
+        if body.get("forget") is True:
+            assets.forget(target, hosts)
+        else:
+            assets.mark(scope.load(target, kit.TARGETS), hosts, mine=mine, tags=tags)
+        scanner._give_back(model.STATE)
+        self.server.events.send("state", {"target": target})
+        named = set(map(assets._host, hosts))
+        return {a["host"]: a["mine"] for a in view.build(target, self.server.demo)["assets"] if a["host"] in named}
+
+    def _company(self, target, body):
+        """What a person knows about their companies. This never touches a scope file."""
+        action = body.pop("action", None)
+        if not all(isinstance(value, str) for value in body.values()):
+            raise Refusal(400, "send texts")
+        if action == "enter":
+            family.enter(target, [body], body.get("was", ""))
+        elif action == "remove":
+            family.remove(target, body.get("name", ""))
+        elif action == "import":
+            family.enter(target, family.read_list(body.get("list", "")))
+        else:
+            raise Refusal(400, "unknown action")
+        return self._family(target)
+
+    def _family(self, target):
+        scanner._give_back(model.STATE)
+        self.server.events.send("state", {"target": target})
+        return view.build(target, self.server.demo)["family"]
 
     def _verify(self, target, issue_id, body):
         issue = next((i for i in view.build(target, self.server.demo)["issues"] if i["id"] == issue_id), None)

@@ -60,6 +60,32 @@ A new vulnerability is in the news. Type its CVE number or a product name, and s
 
 ![Search results for a CVE: likely affected systems and ones worth checking](docs/images/ui-affected.png)
 
+### Find companies and domains you forgot
+
+Enter your acquisitions, import them from a spreadsheet, or name your company once and let the kit look them up. It lists what you own, what it sold, and the domains that may be yours but no scan covers. The lookup reads a public list as a whole, so nobody learns who you are looking at. Nothing is scanned until you give permission.
+
+![Domains that may belong to subsidiaries, with the evidence, above the tree of companies](docs/images/ui-companies.png)
+
+![A form for a company's name, domains, dates and owner](docs/images/ui-company.png)
+
+[How it decides](DOCUMENTATION.md#companies-you-own)
+
+### Confirm what is yours
+
+Tag assets and confirm the ones you own. Clear cases are verified for you, with the evidence. The next scan starts at all of them, so a known system isn't lost when a public source forgets it.
+
+![An asset with its tags, the question whether it is yours, and how sure the app is](docs/images/ui-asset.png)
+
+Only assets inside your scope file are scanned. The rest are tracked until you have permission. [How it scores](DOCUMENTATION.md#your-assets)
+
+### Compare with your cloud
+
+Systems that run at a cloud provider but in none of your accounts, and systems in your accounts that no scan has seen. Works with AWS, Azure, Google Cloud and Cloudflare. The kit never gets a key: you run a read-only command and pipe in its output.
+
+![A staging shop that runs at AWS, but not in the exported accounts](docs/images/ui-cloud.png)
+
+[Export commands](DOCUMENTATION.md#cloud-match)
+
 ### Set your own rules
 
 Say what must never be on the internet, such as databases, remote desktops or admin tools. Six rules are included, and a new one is a few lines of text. A broken rule becomes an exposure with your own steps to close it.
@@ -162,6 +188,10 @@ Everything also works without the app.
 | `./bbot.sh issues mycorp` | List what to fix, most urgent first |
 | `./bbot.sh verify mycorp <issue>` | Check whether one issue is fixed |
 | `./bbot.sh affected mycorp CVE-2021-41773` | Search saved scans for a CVE or product |
+| `./bbot.sh family mycorp "My Company"` | List the companies yours owns, and domains that may be yours |
+| `./bbot.sh family mycorp --import < list.csv` | Enter your own acquisitions. `--enter` adds a single one |
+| `./bbot.sh assets mycorp <host> --confirm --tag Berlin` | Confirm and tag an asset. Without a host, list them all |
+| `... \| ./bbot.sh cloud mycorp --add` | Compare what is exposed with your cloud accounts |
 | `./bbot.sh report mycorp` | Write the one-page report |
 | `./bbot.sh feed mycorp` | Send issue changes to Splunk or Elastic. Add `--print` for JSON |
 | `./bbot.sh diff mycorp` | Compare the last two scans |

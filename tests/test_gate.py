@@ -70,6 +70,38 @@ def test_every_way_to_widen_a_scan_is_refused(run, extra, message):
         run(make_scope(), *extra)
 
 
+@pytest.mark.parametrize(
+    "seed, strict, message",
+    [
+        ("vpn.example.com", False, None),
+        ("192.0.2.7", False, None),
+        ("vpn.example.com", True, "outside the scope file"),
+        ("evil.example", False, "outside the scope file"),
+        ("example.com.evil.example", False, "outside the scope file"),
+        ("legacy.example.com", False, "outside the scope file"),  # on the blacklist
+        ("AS1234", False, "seeds that are neither"),
+        ("https://vpn.example.com/", False, "outside the scope file"),  # only plain hosts
+    ],
+)
+def test_confirmed_assets_may_be_seeds_only_inside_the_scope(tmp_path, seed, strict, message):
+    def authorize(seeds, known):
+        path = tmp_path / "scope.yml"
+        path.write_text(yaml.safe_dump(allowed.as_preset() | {"seeds": seeds}))
+        baked = gate.resolve(["-p", str(PRESETS / "passive.yml"), str(path), "-n", NAME])
+        return gate.authorize(allowed, baked, NAME, False, MONDAY_NOON, known=known)
+
+    allowed = make_scope(strict=strict)
+    if message:
+        with pytest.raises(KitError, match=message):
+            authorize([*allowed.targets, seed], [seed])
+        return
+    assert authorize([*allowed.targets, seed], [seed])
+    with pytest.raises(KitError, match="neither in the scope file nor confirmed"):
+        authorize([*allowed.targets, seed], [])
+    with pytest.raises(KitError, match="doesn't start at every target"):
+        authorize([seed], [seed])
+
+
 def test_targets_hidden_in_a_profile(tmp_path):
     (tmp_path / "scope.yml").write_text(yaml.safe_dump(make_scope().as_preset()))
     (tmp_path / "sneaky.yml").write_text("targets: [evil.example]\nmodules: [http]\n")

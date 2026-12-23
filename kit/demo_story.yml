@@ -83,6 +83,36 @@ companies:
       - {scans: 2, modules: {hackertarget: 10 failed HTTP requests}}
       - {scans: 7, modules: {wayback: 10 failed HTTP requests}}
 
+    # what Wikidata would say, and what the certificate check read
+    family:
+      - {id: 1, name: Northwind Robotics, site: "https://www.northwind-robotics.example/"}
+      - {id: 2, name: Tinkerfox, owner: 1, site: "https://tinkerfox.example/", since: "2025-04-01"}
+      - {id: 3, name: Larkspur Vision, owner: 1, site: "https://www.larkspur-vision.example/", since: "2026-02-10"}
+      - {id: 4, name: Quietgear GmbH, owner: 3, site: "https://quietgear.example/"}
+      - {id: 5, name: Pocket Heron, owner: 1, site: "https://pocketheron.example/", since: "2023-09-01"}
+      - {id: 6, name: Oldmill Drives, owner: 1, site: "https://oldmill-drives.example/", since: "2016-01-01", until: "2024-06-30"}
+      - {id: 7, name: Bramble Labs, owner: 2, site: "https://bramblelabs.example/", dissolved: "2024-12-31"}
+    certificates:
+      - {host: shop.northwind-robotics.example, org: "", domains: [northwind-robotics.example, northwind-parts.example]}
+      - {host: www.tinkerfox.example, org: "Tinkerfox, Inc.", domains: [tinkerfox.example, tinkerfox-cloud.example]}
+    tracked:
+      - {hosts: [shop.northwind-robotics.example], mine: "yes", tags: [Crown jewel, Payments]}
+      - {hosts: [portal.northwind-robotics.example, sso.northwind-robotics.example], tags: [Customers]}
+      - {hosts: [northwind-parts.example], mine: "yes", tags: [Resellers]}
+    cloud:
+      account: "111122223333"
+      region: eu-central-1
+      unknown: [staging-shop, db-admin, legacy]
+      unseen: [192.0.2.99, 192.0.2.140]
+      records:
+        - [www.northwind-robotics.example, A, 192.0.2.10]
+        - [old-api.northwind-robotics.example, A, 192.0.2.99]
+        - [warehouse-vpn.northwind-robotics.example, A, 192.0.2.141]
+      ranges:
+        aws: [[192.0.2.0/24, eu-central-1, false]]
+        google: [[198.51.100.40/29, europe-west3, false]]
+        cloudflare: [[198.51.100.0/28, "", true]]
+
     hosts:
       northwind-robotics.example: {ip: 192.0.2.10}
       tinkerfox.example: {ip: 198.51.100.40}

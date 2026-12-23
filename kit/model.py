@@ -19,7 +19,8 @@ from .diff import SCAN_DIR, in_scope
 SCANS = Path(os.environ.get("RECON_SCANS", "~/.bbot/scans")).expanduser()
 STATE = Path(os.environ.get("RECON_STATE", "~/.recon")).expanduser()
 EXTRA = "kit.json"  # written by the kit: {"modules": [all that ran], "findings": [...], "failed": {check: reason},
-# "silent": ["host:port" without a readable certificate], "rules": {module: version}}
+# "silent": ["host:port" without a readable certificate], "rules": {module: version},
+# "certificates": [{host, org, domains}]}
 VERIFY = "verify-"  # profile prefix of proof-of-fix scans; they never count as regular scans
 SEVERITIES = ("INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL")
 CVE = re.compile(r"CVE-\d{4}-\d{4,7}", re.I)
@@ -45,6 +46,7 @@ class Snapshot:
     tech_paths: dict = field(default_factory=dict)  # (origin, name, version) -> path
     findings: list = field(default_factory=list)  # see `finding`
     rules: dict = field(default_factory=dict)  # "rule-<id>" -> which version of the rule was checked
+    certificates: list = field(default_factory=list)  # [{host, org, domains}]
     silent: frozenset = frozenset()  # "host:port" where the certificate check got no certificate to read
 
     @property
@@ -115,8 +117,11 @@ def _value(event):
     return str(data.get("url") or data.get("name") or data.get("technology") or data.get("value") or event.get("host") or "")
 
 
-def _path(event, by_uuid):
-    """How it was found: [{type, value, module, text}], from the scan's starting point to the event."""
+def _path(event, by_uuid, origins=()):
+    """How it was found: [{type, value, module, text}], from the scan's starting point to the event.
+
+    BBOT's path begins at a seed. For a confirmed asset, `origins` knows how it was found before that.
+    """
     steps = []
     texts = event.get("discovery_path") or []
     for i, uuid in enumerate(event.get("parent_chain") or []):
@@ -129,7 +134,18 @@ def _path(event, by_uuid):
                 "text": mask(texts[i]) if i < len(texts) else "",
             }
         )
+    for i, step in enumerate(steps):
+        if step["module"] == "SEED" and step["value"] in origins:
+            return [*origins[step["value"]], *steps[i + 1 :]]
     return steps
+
+
+def _origins(scan_dir):
+    """{host: how it was found before it became a seed}; see assets.origins."""
+    try:
+        return json.loads((scan_dir / "origins.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def load(scan_dir):
@@ -152,6 +168,7 @@ def load(scan_dir):
         else:
             line = ""
     by_uuid = {e["uuid"]: e for e in events if e.get("uuid")}
+    origins = _origins(scan_dir)
     shots = {}
     for event in events:
         kind, data = event.get("type"), _data(event)
@@ -169,10 +186,10 @@ def load(scan_dir):
                 "host": event["data"],
                 "ips": ips,
                 "tags": sorted(set(event.get("tags") or []) | set(old["tags"] if old else [])),
-                "path": old["path"] if old else _path(event, by_uuid),
+                "path": old["path"] if old else _path(event, by_uuid, origins),
             }
         elif kind == "OPEN_TCP_PORT":
-            snap.ports.setdefault(event["data"], {"host": host, "port": port, "path": _path(event, by_uuid)})
+            snap.ports.setdefault(event["data"], {"host": host, "port": port, "path": _path(event, by_uuid, origins)})
         elif kind == "URL":
             url = data.get("url") or data.get("value") or ""
             status = next((int(t[7:]) for t in event.get("tags") or [] if re.fullmatch(r"status-\d+", t)), None)
@@ -186,7 +203,7 @@ def load(scan_dir):
                     "status": status,
                     "body_hash": str((data.get("hash") or {}).get("body_mmh3") or ""),
                     "screenshot": "",
-                    "path": _path(event, by_uuid),
+                    "path": _path(event, by_uuid, origins),
                 }
         elif kind == "WEBSCREENSHOT":
             if data.get("url") and data.get("path"):
@@ -208,7 +225,7 @@ def load(scan_dir):
                 snap.tech.append(row)
                 if row["url"]:
                     key = (origin(row["url"]), row["name"], row["version"])
-                    snap.tech_paths.setdefault(key, _path(event, by_uuid))
+                    snap.tech_paths.setdefault(key, _path(event, by_uuid, origins))
         elif kind == "FINDING":
             snap.findings.append(
                 finding(
@@ -221,7 +238,7 @@ def load(scan_dir):
                     url=str(data.get("url") or ""),
                     description=data.get("description"),
                     cves=data.get("cves"),
-                    path=_path(event, by_uuid),
+                    path=_path(event, by_uuid, origins),
                 )
             )
     if line.strip():
@@ -235,6 +252,7 @@ def load(scan_dir):
         snap.findings += added.get("findings", [])
         snap.silent = frozenset(added.get("silent") or ())
         snap.rules = added.get("rules") or {}
+        snap.certificates = added.get("certificates") or []
         # BBOT records presets and flags, not always every module they resolve to.
         snap.modules = sorted(set(snap.modules) | set(added.get("modules", [])))
     snap.findings = list({f["id"]: f for f in snap.findings}.values())

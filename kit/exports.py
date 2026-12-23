@@ -11,7 +11,7 @@ ISSUE_COLUMNS = (
 )  # fmt: skip
 ASSET_COLUMNS = (
     "host", "ips", "ports", "sites", "technologies", "open_issues", "top_score", "new", "first_seen", "last_seen",
-    "found_through",
+    "found_through", "cloud", "ownership", "confidence", "tags",
 )  # fmt: skip
 
 
@@ -78,6 +78,10 @@ def assets_csv(state):
                 "sites": [site["url"] for site in asset["sites"]],
                 "technologies": [f"{t['name']} {t['version']}".strip() for t in asset["tech"]],
                 "found_through": ways[asset["host"]],
+                "cloud": (asset["cloud"] or {}).get("text"),
+                "ownership": asset["mine"]["state"],
+                "confidence": asset["mine"]["score"],
+                "tags": asset["mine"]["tags"],
             }
             for asset in state["assets"]
         ),

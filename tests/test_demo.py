@@ -134,3 +134,22 @@ def test_screenshots_are_small_baseline_jpegs_and_all_used():
 @pytest.mark.parametrize("spec,inside", [("1-3,6-", {1, 2, 3, 6, 7}), ("2", {2}), (None, set(range(1, 8)))])
 def test_between(spec, inside):
     assert {n for n in range(1, 8) if demo._between(spec, n)} == inside
+
+
+def test_the_company_family_and_the_cloud_match(made, monkeypatch):
+    import kit
+    from kit import ranges, view
+
+    monkeypatch.setattr(model, "SCANS", made / "scans")
+    monkeypatch.setattr(model, "STATE", made / "state")
+    monkeypatch.setattr(kit, "TARGETS", made / "targets")
+    ranges._loaded.clear()
+    view.forget()
+    state = view.build(MAIN, demo=True)
+    likely = {d["domain"] for d in state["family"]["domains"] if d["certainty"] == "likely"}
+    assert {"larkspur-vision.example", "quietgear.example", "tinkerfox-cloud.example"} <= likely
+    listed = {d["domain"] for d in state["family"]["domains"]}
+    assert not listed & {"oldmill-drives.example", "pocketheron.example", "tinkerfox.example"}  # sold, or covered
+    stray = {a["host"].split(".")[0] for a in state["assets"] if a["cloud"] and a["cloud"]["verdict"] == "missing"}
+    assert stray == {"staging-shop", "db-admin", "legacy"}
+    assert "old-api.northwind-robotics.example" in {row["name"] for row in state["cloud"]["unseen"]}

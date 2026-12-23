@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from . import PRESETS, KitError, diff, gate, health, model, rules, scope
+from . import PRESETS, KitError, cloud, diff, gate, health, model, ranges, rules, scope
 
 LOOK_EVERY = 0.5  # seconds between looks at the stop flags and the clock
 KNOCK_SECONDS = 6
@@ -38,16 +38,20 @@ MAX_FOLDERS = 8  # of one address, that a recheck visits
 def run(target, profile, *, alerts=False, feed=False, server=False, extra=(), present=False, emit=print, dry_run=False):
     """Scan a target. `present` means that a person confirmed this very scan; only callers that asked may set it."""
     from . import alerts as slack
-    from . import feeds, intel, register, view, visual
+    from . import assets, feeds, intel, register, view, visual
 
     allowed = scope.load(target)
     own_rules = rules.load()  # a mistake in them should show now, not after hours of scanning
     name = _name(allowed, profile)
     addons = ["reports", *(["server"] if server else [])]
+    known_assets = assets.seeds(view.build(target)["assets"])
+    preset = allowed.as_preset()
+    if set(known_assets) - {t.lower() for t in allowed.targets}:
+        preset["seeds"] = list(dict.fromkeys([*allowed.targets, *known_assets]))
     with tempfile.TemporaryDirectory() as tmp:
-        args = [*_arguments(tmp, profile, addons, allowed.as_preset(), name), *extra]
+        args = [*_arguments(tmp, profile, addons, preset, name), *extra]
         baked = gate.resolve(args)
-        modules = gate.authorize(allowed, baked, name, present is True)
+        modules = gate.authorize(allowed, baked, name, present is True, known=known_assets)
         _require_destinations(alerts, server, baked.config.get("modules", {}))
         feed_to = feeds.destinations(baked.config.get("modules", {})) if feed else {}
         emit(f"Target:     {', '.join(allowed.targets)}")
@@ -56,13 +60,19 @@ def run(target, profile, *, alerts=False, feed=False, server=False, extra=(), pr
         if allowed.limits:
             emit(f"Limits:     {allowed.limits.summary}")
         emit(f"Profile:    {profile} ({len(modules)} modules, {gate.intensity(modules)} intensity)")
+        if "seeds" in preset:
+            emit(f"Starts at:  your targets and {len(known_assets)} known assets")
         if dry_run:
             emit("Dry run: allowed, nothing was scanned.")
             return {"name": name, "dir": model.SCANS / name, "changes": None, "health": None}
         known = register.sync(target)["issues"].values()  # before the new folder exists, as it is not complete yet
+        listed = {t.lower() for t in allowed.targets}
+        origins = assets.origins(target, [host for host in known_assets if host not in listed])
         _bbot(allowed, args, name, emit)
 
     scan_dir = model.SCANS / name
+    if origins:
+        _write(scan_dir / assets.ORIGINS, json.dumps(origins))
     active = gate.intensity(modules) != "passive" and allowed.kind != "supplier"
     emit("Scan finished. Running the kit's own checks.")
     _add_checks(allowed, scan_dir, _ran(baked), active, known, own_rules)
@@ -71,6 +81,8 @@ def run(target, profile, *, alerts=False, feed=False, server=False, extra=(), pr
 
     found = register.sync(target)
     intel.keep_fresh(emit)
+    if cloud.load(target):
+        ranges.keep_fresh(emit)
     visual.compare(target)  # reading screenshots is slow, and the result is kept for the page
     if alerts:
         slack.send(found, name, baked.config["modules"]["slack"]["webhook_url"], emit)
@@ -257,6 +269,7 @@ def _add_checks(allowed, scan_dir, modules, active, known, own_rules):
     kit = {"modules": sorted(modules | set(found["ran"]) | set(own_rules)), "failed": found["failed"]}
     kit["findings"] = found["findings"] + rules.findings(own_rules, snap)
     kit["silent"] = found.get("silent", [])
+    kit["certificates"] = found.get("certificates", [])
     kit["rules"] = rules.marks(own_rules)
     _write(scan_dir / model.EXTRA, json.dumps(kit, indent=1))
 

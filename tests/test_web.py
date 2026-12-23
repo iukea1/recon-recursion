@@ -288,6 +288,50 @@ def test_an_issue_can_be_assigned(client):
     assert client.post("/api/issue/corp/000000000000", {"action": "reopen"}).status == 400
 
 
+def test_a_suggested_domain_can_be_set_aside_but_never_scanned(client, world):
+    scopes = {f: f.read_bytes() for f in (world / "targets").glob("*.yml")}
+    reply = data(client.post("/api/domain/corp", {"domain": "brand.com", "ours": False}))
+    assert reply["not_ours"] == ["brand.com"]
+    assert data(client.get("/api/state/corp"))["family"]["not_ours"] == ["brand.com"]
+    assert data(client.post("/api/domain/corp", {"domain": "brand.com", "ours": True}))["not_ours"] == []
+    assert scopes and scopes == {f: f.read_bytes() for f in (world / "targets").glob("*.yml")}
+    for wrong in ({"domain": "../x", "ours": False}, {"domain": ["a.com"], "ours": False}, {"domain": "brand.com"}):
+        assert client.post("/api/domain/corp", wrong).status == 400
+    assert client.post("/api/domain/nobody", {"domain": "brand.com", "ours": False}).status == 404
+
+
+def test_companies_are_entered_changed_and_removed(client):
+    def send(**body):
+        return client.post("/api/company/corp", body)
+
+    reply = data(send(action="enter", name="Fox <b>", domains="fox.io", since="2025"))
+    assert [(c["name"], c["entered"]) for c in reply["companies"]] == [("Fox <b>", True)]
+    assert len(data(send(action="import", list="company,domains\nCub,cub.com\n"))["companies"]) == 2
+    assert len(data(send(action="remove", name="Cub"))["companies"]) == 1
+    assert b"not a domain" in send(action="enter", name="X", domains="???").body
+    for wrong in ({"action": "enter", "name": ["x"]}, {"action": "enter"}, {"action": "scan"}, {"action": "remove", "name": "X"}):
+        assert send(**wrong).status == 400
+    assert client.post("/api/company/nobody", {"action": "enter", "name": "X"}).status == 404
+
+
+def test_assets_are_confirmed_and_tagged(client):
+    def send(**body):
+        return client.post("/api/asset/corp", body)
+
+    reply = data(send(hosts=["VPN.corp.test", "other.example"], mine="yes", tags=["Berlin <b>"]))
+    assert [(m["state"], m["seed"], m["tags"]) for m in reply.values()] == [
+        ("confirmed", False, ["Berlin <b>"]), ("confirmed", True, ["Berlin <b>"])]  # fmt: skip
+    assert data(send(hosts=["other.example"], forget=True)) == {}
+    assert send(hosts=["other.example"], forget=True).status == 400
+    send(hosts=["other.example"], mine="yes")
+    client.post("/api/domain/corp", {"domain": "other.example", "ours": False})
+    assert data(send(hosts=["other.example"]))["other.example"]["state"] == "rejected"
+    for wrong in ({}, {"hosts": "x"}, {"hosts": []}, {"hosts": ["a b"]}, {"hosts": ["a.test"], "mine": "maybe"},
+                  {"hosts": ["a.test"], "tags": [1]}, {"hosts": ["a.test"], "mine": True}, {"hosts": ["a.test"], "tags": ["x" * 41]}):  # fmt: skip
+        assert send(**wrong).status == 400
+    assert client.post("/api/asset/nobody", {"hosts": ["a.test"]}).status == 404
+
+
 def test_errors_do_not_leak_details(client, monkeypatch):
     def broken(*_):
         raise RuntimeError("/secret/path")

@@ -2,40 +2,131 @@
 
 import { exportLinks } from "./app.js";
 import { trail } from "./issue.js";
-import { rearrange, underline } from "./motion.js";
-import { ago, counter, day, dialog, fill, h, icon, plural, scoreMark, svg } from "./ui.js";
+import { post } from "./api.js";
+import { land, rearrange, refuse, underline } from "./motion.js";
+import { ago, copy, counter, day, dialog, fill, h, icon, plural, scoreMark, svg, toast } from "./ui.js";
 
 const shot = (src, alt = "") => h("img", { src, alt, loading: "lazy", decoding: "async" });
 const RETIRE = { parked: "Parked", broken: "Broken", "default-page": "Default page", "dead-dns": "Points nowhere", stale: "Looks abandoned" };
 
 // ---- assets ----
 
+const STRAY = ["missing", "dangling"];
 const keep = { query: "", filter: "all" };
 
-export function assetsView(s, { openIssue }) {
+const unsure = (s) => (a) => s.target.kind !== "supplier" && a.mine.state === "unsure" && a.mine.scope !== "excluded";
+const mark = (s, hosts, body) => post(`/api/asset/${s.target.name}`, { hosts, ...body });
+
+export function assetsView(s, { openIssue, refresh }) {
   const retire = new Map(s.retire.map((r) => [r.host, r]));
-  const filters = [["all", "All", () => true], ["issues", "Exposed", (a) => a.open_issues], ["new", "New", (a) => a.new], ["retire", "Could be shut down", (a) => retire.has(a.host)]];
-  const grid = h("div", { class: "grid" }), chips = h("div", { class: "filters" }), more = h("div");
+  const filters = [["all", "All", () => true], ["issues", "Exposed", (a) => a.open_issues], ["new", "New", (a) => a.new], ["retire", "Could be shut down", (a) => retire.has(a.host)], ["unsure", "To confirm", unsure(s)], ["tracked", "Tracked", (a) => a.mine.tracked], ["cloud", "Not in your cloud", (a) => STRAY.includes(a.cloud?.verdict)]];
+  const unseen = s.cloud?.unseen || [];
+  const grid = h("div", { class: "grid" }), chips = h("div", { class: "filters" }), more = h("div"), bulk = h("div");
   const made = new Map(); // kept, so that pictures don't load again and cards can slide
   let shown = 48;
-  const list = () => s.assets.filter(filters.find(([f]) => f === keep.filter)[2]).filter((a) => !keep.query || `${a.host} ${a.ips} ${a.tech.map((t) => t.name)} ${a.sites.map((x) => x.title)}`.toLowerCase().includes(keep.query))
+  const list = () => s.assets.filter((filters.find(([f]) => f === keep.filter) || filters[0])[2]).filter((a) => !keep.query || `${a.host} ${a.ips} ${a.mine.tags} ${a.tech.map((t) => t.name)} ${a.sites.map((x) => x.title)}`.toLowerCase().includes(keep.query))
     .sort((a, b) => b.top_score - a.top_score || !!b.sites[0]?.screenshot - !!a.sites[0]?.screenshot || a.host.localeCompare(b.host));
   const paint = () => {
-    const all = list();
-    fill(chips, ...filters.map(([f, label, test]) => [f, label, s.assets.filter(test).length]).filter(([f, , n]) => n || f === "all").map(([f, label, n]) => h("button", { "aria-pressed": String(keep.filter === f), onclick: () => { keep.filter = f; shown = 48; paint(); } }, label, h("span", { class: "num" }, n))));
+    if (keep.filter !== "unseen" && !s.assets.some((filters.find(([f]) => f === keep.filter) || filters[0])[2])) keep.filter = "all";
+    const only = keep.filter === "unseen" && unseen.length;
+    const all = only ? [] : list();
+    fill(chips, ...[...filters.map(([f, label, test]) => [f, label, s.assets.filter(test).length]), ["unseen", "Only in your cloud", unseen.length]].filter(([f, , n]) => n || f === "all").map(([f, label, n]) => h("button", { "aria-pressed": String(keep.filter === f), onclick: () => { keep.filter = f; shown = 48; paint(); } }, label, h("span", { class: "num" }, n))));
     underline("assets", chips.querySelector('[aria-pressed="true"]'));
+    fill(bulk, keep.filter === "unsure" && all.length > 1 ? h("button", { class: "btn small", tip: "Everything in this list is yours", onclick: async (e) => {
+      const button = e.currentTarget;
+      button.disabled = true;
+      try {
+        await mark(s, all.map((a) => a.host), { mine: "yes" });
+        toast(`${plural(all.length, "asset")} confirmed`);
+        refresh();
+      } catch (error) {
+        button.disabled = false;
+        refuse(button);
+        toast(error.message, "bad");
+      }
+    } }, `Confirm all ${all.length}`) : null);
     const card = (a) => {
       const site = a.sites.find((x) => x.screenshot) || a.sites[0], old = retire.get(a.host);
       return h("button", { class: "asset", onclick: () => assetSheet(s, a.host, { openIssue }) },
-        h("div", { class: "shot" }, site?.screenshot ? shot(site.screenshot) : h("span", { class: "soft" }, "No website"), a.open_issues ? scoreMark(a.top_score) : null),
+        h("div", { class: "shot" }, site?.screenshot ? shot(site.screenshot) : h("span", { class: "soft" }, a.last_seen ? "No website" : "Not scanned yet"), a.open_issues ? scoreMark(a.top_score) : null),
         h("div", { class: "host cut" }, a.host),
-        h("div", { class: "soft cut" }, [a.new && "New", old && (RETIRE[old.kind] || "Unused"), ...a.tech.slice(0, 2).map((t) => t.name), !a.tech.length && a.ports.length && plural(a.ports.length, "open port")].filter(Boolean).join(", ")));
+        h("div", { class: "soft cut" }, [...a.mine.tags, a.mine.state === "rejected" && "Not yours", a.mine.scope === "outside" && "Needs permission", a.new && "New", old && (RETIRE[old.kind] || "Unused"), a.cloud?.verdict === "missing" && "Not in your cloud", a.cloud?.verdict === "dangling" && "Check DNS", ...a.tech.slice(0, 2).map((t) => t.name), !a.tech.length && a.ports.length && plural(a.ports.length, "open port")].filter(Boolean).join(", ")));
     };
+    grid.classList.toggle("lines", !!only);
+    if (only) return fill(more), rearrange(grid, () => fill(grid, onlyInCloud(unseen)));
     rearrange(grid, () => fill(grid, all.slice(0, shown).map((a) => made.get(a.host) || made.set(a.host, card(a)).get(a.host)), all.length ? null : h("div", { class: "empty" }, "No match")));
     fill(more, ...(all.length > shown ? [h("button", { class: "btn", onclick: () => { shown += 96; paint(); } }, `Show more (${all.length - shown})`)] : []));
   };
   paint();
-  return h("div", { class: "wrap" }, h("div", { class: "tools" }, chips, h("span", { class: "grow" }), h("input", { type: "search", placeholder: "Host, address, software", value: keep.query, "aria-label": "Filter assets", oninput: (e) => { keep.query = e.target.value.trim().toLowerCase(); shown = 48; paint(); } })), grid, more);
+  return h("div", { class: "wrap" }, h("div", { class: "tools" }, chips, h("span", { class: "grow" }), bulk, h("button", { class: "btn small", onclick: () => assetForm(s, refresh) }, "Add asset"), h("input", { type: "search", placeholder: "Host, tag, software", value: keep.query, "aria-label": "Filter assets", oninput: (e) => { keep.query = e.target.value.trim().toLowerCase(); shown = 48; paint(); } })), grid, more);
+}
+
+function onlyInCloud(unseen) {
+  const rows = unseen.filter((u) => !keep.query || `${u.name} ${u.kind} ${u.where}`.toLowerCase().includes(keep.query));
+  return h("div", { class: "rows" }, rows.length ? rows.map((u) => h("div", { class: "row" },
+    h("span", { class: "grow cut" }, h("span", { class: "host" }, u.name), h("span", { class: "soft host" }, u.where)),
+    u.in_scope ? null : h("span", { class: "soft", tabindex: 0, tip: "Your scope file doesn't cover it, so scans never look at it" }, "Out of scope"),
+    h("span", { class: "soft" }, u.kind === "address" ? "Address" : u.kind))) : h("div", { class: "empty" }, "No match"));
+}
+
+const SURE = { confirmed: "Confirmed as yours", verified: "Verified as yours", rejected: "Not yours", unsure: "Is this yours?" };
+
+// Whether an asset is ours, and its tags. Answers are saved at once.
+function ownership(s, a) {
+  const box = h("div", { class: "stack own" }), supplier = s.target.kind === "supplier";
+  const save = async (body) => {
+    try {
+      a.mine = (await mark(s, [a.host], body))[a.host] || a.mine;
+      paint();
+      land(box.firstChild, 2);
+    } catch (e) {
+      refuse(box);
+      toast(e.message, "bad");
+    }
+  };
+  const paint = () => {
+    const m = a.mine, said = m.state === "confirmed" || m.state === "rejected";
+    const input = h("input", { type: "text", placeholder: "Add tag", "aria-label": "Add tag", maxlength: 40, autocomplete: "off" });
+    fill(box,
+      supplier ? null : h("div", { class: "tools" },
+        h("h3", { class: "grow" }, SURE[m.state], said ? null : h("span", { class: "soft", tabindex: 0, tip: () => h("div", { class: "hops" }, m.why.length ? m.why.map((w) => h("div", null, w)) : "Nothing points to you") }, ` ${m.score}% sure`)),
+        said ? h("button", { class: "btn small", onclick: () => save({ mine: "" }) }, "Undo")
+          : [m.state === "unsure" ? h("button", { class: "btn small main", onclick: () => save({ mine: "yes" }) }, "Yes, ours") : null, h("button", { class: "btn small", onclick: () => save({ mine: "no" }) }, "Not ours")]),
+      m.seed ? h("p", { class: "soft" }, "The next scan starts here too")
+        : m.scope === "outside" && m.state !== "rejected" ? h("div", { class: "tools" }, h("p", { class: "soft grow" }, "Never scanned, because no scope file covers it"), h("button", { class: "btn small", tip: "With permission, add it to a scope file", onclick: (e) => copy(`  - ${a.host}`, e.currentTarget) }, "Copy for scope file"))
+          : m.scope === "excluded" ? h("p", { class: "soft" }, "Never scanned, because it is on the blacklist") : null,
+      h("form", { class: "tags", onsubmit: (e) => {
+        e.preventDefault();
+        if (input.value.trim()) save({ tags: [...m.tags, input.value] }).then(() => box.querySelector("input").focus());
+      } }, m.tags.map((t) => h("button", { type: "button", "aria-label": `Remove tag ${t}`, tip: "Remove", onclick: () => save({ tags: m.tags.filter((x) => x !== t) }) }, t)), input));
+  };
+  paint();
+  return box;
+}
+
+function assetForm(s, refresh) {
+  const wrong = h("p", { class: "hot", role: "alert", hidden: true }), names = (text) => text.split(/[\s,;]+/).filter(Boolean);
+  const form = h("form", { class: "sheet entry", onsubmit: async (e) => {
+    e.preventDefault();
+    const about = Object.fromEntries(new FormData(form)), hosts = names(about.hosts);
+    try {
+      await mark(s, hosts, { mine: about.mine ?? "", tags: about.tags.split(",") });
+      box.dismiss();
+      toast(`${hosts.length === 1 ? hosts[0] : plural(hosts.length, "asset")} saved`);
+      refresh();
+    } catch (error) {
+      wrong.textContent = error.message;
+      wrong.hidden = false;
+      refuse(form);
+    }
+  } },
+    h("header", null, h("h2", { class: "grow" }, "Add asset"), h("button", { type: "button", class: "btn square", "aria-label": "Close", onclick: () => box.dismiss() }, icon("close"))),
+    h("label", null, "Hosts or addresses", h("input", { type: "text", name: "hosts", required: true, placeholder: "vpn.example.com, 192.0.2.7", autocomplete: "off", spellcheck: "false" })),
+    h("label", null, "Tags", h("input", { type: "text", name: "tags", placeholder: "Payments, Berlin office", autocomplete: "off" })),
+    s.target.kind === "supplier" ? null : h("label", null, "Is it yours?", h("select", { name: "mine" }, h("option", { value: "yes" }, "Yes"), h("option", { value: "" }, "Not sure yet"))),
+    wrong, h("div", { class: "acts" }, h("button", { class: "btn main" }, "Save")));
+  const box = dialog("side", form);
+  form.querySelector("input").focus();
 }
 
 export function assetSheet(s, host, { openIssue, onclose }) {
@@ -46,12 +137,14 @@ export function assetSheet(s, host, { openIssue, onclose }) {
   const box = dialog("side", h("div", { class: "sheet" },
     h("header", null, h("h2", { class: "grow host" }, a.host), h("button", { class: "btn square", "aria-label": "Close", onclick: () => box.dismiss() }, icon("close"))),
     site?.screenshot ? h("div", { class: "shot" }, shot(site.screenshot, `Screenshot of ${site.url}`)) : null,
+    ownership(s, a),
     old ? h("div", { class: "state warn" }, old.reason) : null,
+    a.cloud ? h("div", { class: STRAY.includes(a.cloud.verdict) ? "state warn" : "soft" }, a.cloud.text) : null,
     issues.length ? h("div", { class: "rows" }, issues.map((i) => h("button", { class: "row", onclick: () => box.dismiss().then(() => openIssue(i.id)) }, scoreMark(i.score.value), h("span", { class: "grow cut" }, i.playbook?.title || i.name)))) : null,
     h("div", { class: "stack" }, h("h3", null, "Found through"), trail(a.path, s.target.targets)),
     a.tech.length ? h("div", { class: "stack" }, h("h3", null, "Runs"), h("p", null, a.tech.map((t) => `${t.name} ${t.version || ""}`.trim()).join(", "))) : null,
     h("div", { class: "meta" }, a.ips.slice(0, 4).map((ip) => h("span", null, ip)), a.ports.map((p) => h("span", null, `:${p}`))),
-    h("div", { class: "meta" }, h("span", null, `First seen ${ago(a.first_seen)}`), h("span", null, `Last seen ${ago(a.last_seen)}`))), { onclose });
+    h("div", { class: "meta" }, a.last_seen ? [h("span", null, `First seen ${ago(a.first_seen)}`), h("span", null, `Last seen ${ago(a.last_seen)}`)] : h("span", null, "No scan has seen it yet"))), { onclose });
 }
 
 // ---- changes ----

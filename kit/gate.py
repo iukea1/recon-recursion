@@ -84,14 +84,31 @@ def in_force(scope, now=None):
         )
 
 
-def authorize(scope, baked, scan_name, interactive, now=None):
-    """Raise KitError unless `baked` stays inside `scope`. Returns {module: flags}."""
+def authorize(scope, baked, scan_name, interactive, now=None, known=()):
+    """Raise KitError unless `baked` stays inside `scope`. Returns {module: flags}.
+
+    `known`: hosts that are confirmed as ours. The scan may start at them too, if the scope file covers them.
+    """
     in_force(scope, now)
     if _normal(baked.target.target.inputs) != _normal(scope.targets):
         raise KitError("the scan's targets differ from the scope file. Edit the scope file instead of passing targets.")
-    if _normal(baked.target.seeds.inputs) - _normal(scope.targets):
-        raise KitError("the scan has seeds that are not in the scope file")
+    extra = _normal(baked.target.seeds.inputs) - _normal(scope.targets)
+    if extra - _normal(known):
+        raise KitError("the scan has seeds that are neither in the scope file nor confirmed assets")
+    _inside(scope, extra)
+    if _normal(scope.targets) - _normal(baked.target.seeds.inputs):
+        raise KitError("the scan doesn't start at every target in the scope file")
     return _within(scope, baked, scan_name, interactive)
+
+
+def _inside(scope, hosts):
+    """Raise KitError unless the scope file covers every one of these hosts."""
+    from bbot.scanner.target import BBOTTarget
+
+    allowed = BBOTTarget(target=scope.targets, blacklist=scope.blacklist, strict_scope=scope.strict)
+    for host in sorted(hosts):
+        if not _is_host(host) or not allowed.in_scope(host):
+            raise KitError(f"the scan would start at {host}, which is outside the scope file")
 
 
 def may_recheck(scope, host, now=None, active=False, addresses=()):

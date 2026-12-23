@@ -379,6 +379,23 @@ def _covers(pattern, host):
     return pattern == host or (pattern.startswith("*.") and "." in host and pattern[2:] == host.split(".", 1)[1])
 
 
+def describe_certificate(der):
+    """{org, domains}: whom it was issued to and the domains on it, as a hint at what else is ours. Or None."""
+    from cryptography import x509
+
+    from .family import registered
+
+    try:
+        cert = x509.load_der_x509_certificate(der)
+        org = [str(a.value) for a in cert.subject.get_attributes_for_oid(x509.NameOID.ORGANIZATION_NAME)]
+        if cert.issuer == cert.subject:
+            return None  # anyone can sign that
+        domains = sorted({d for name in _names(cert) if (d := registered(name))})
+    except ValueError:
+        return None
+    return {"org": org[0][:200] if org else "", "domains": domains[:50]}
+
+
 def judge_certificate(der, host, now):
     """[(name, severity, description)] for the certificate that `host` presents.
 
@@ -423,10 +440,13 @@ async def _certificate(job):
         async with slots:
             job.ask()
             try:
-                problems = judge_certificate(await job.connect(address, port, host), host, job.now)
+                der = await job.connect(address, port, host)
+                problems = judge_certificate(der, host, job.now)
             except NoAnswer:
                 job.silent.add(f"{host}:{port}")
                 return
+        if about := describe_certificate(der):
+            job.certificates.append({"host": host, **about})
         for name, severity, text in problems:
             job.add(
                 "certificate", name, severity, "CONFIRMED", host, text,
@@ -446,7 +466,7 @@ class _Job:
     def __init__(self, scope, snapshot, lookup, connect, now, known, may_continue):
         self.scope, self.snapshot, self.now, self.known = scope, snapshot, now, known
         self.lookup, self.connect = lookup, connect
-        self.findings, self.silent = [], set()
+        self.findings, self.silent, self.certificates = [], set(), []
         self._may_continue = may_continue
         self.stopped = asyncio.get_running_loop().create_future()  # the reason, once there is one
 
@@ -471,7 +491,8 @@ class _Job:
 
 
 def run(scope, snapshot, active, *, known=None, may_continue=None, lookup=None, connect=None, now=None):
-    """{"findings": [...], "failed": {check: reason}, "ran": [checks], "silent": ["host:port"]}.
+    """{"findings": [...], "failed": {check: reason}, "ran": [checks], "silent": ["host:port"],
+    "certificates": [{host, org, domains}]}.
     Never raises, always ends.
 
     `failed` is for a check that broke, was stopped or learned too little. `silent` lists the
@@ -501,7 +522,10 @@ async def _run(names, scope, snapshot, lookup, *options):
     await asyncio.gather(*tasks.values(), return_exceptions=True)
     findings = sorted(job.findings, key=lambda f: (f["module"], f["place"], f["name"]))
     failed = {name: why for name, why in reasons.items() if why}
-    return {"findings": findings, "failed": failed, "ran": names, "silent": sorted(job.silent)}
+    return {
+        "findings": findings, "failed": failed, "ran": names, "silent": sorted(job.silent),
+        "certificates": sorted(job.certificates, key=lambda c: c["host"]),
+    }  # fmt: skip
 
 
 async def _guard(check, job):

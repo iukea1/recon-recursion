@@ -12,6 +12,7 @@ import re
 import shutil
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import yaml
@@ -301,6 +302,8 @@ class Scan:
         own = rules.load()
         extra = {"modules": sorted({*self.modules, *checks, *own}), "failed": {}, "rules": rules.marks(own)}
         extra["findings"] = [f for f in found if f] + rules.findings(own, model.load(folder))
+        if "certificate" in checks:
+            extra["certificates"] = self.company.get("certificates", [])
         (folder / model.EXTRA).write_text(json.dumps(extra, indent=2) + "\n")
         os.utime(folder, (self.clock, self.clock))
         return folder
@@ -401,6 +404,45 @@ def _write_intel(entries):
     intel._write_epss(folder / intel.EPSS_FILE, likelihood)
 
 
+def _write_family(company):
+    """The companies of the story, through the same code that reads the public list."""
+    from . import family, intel
+
+    about = company.get("family")
+    if not about:
+        return
+    rows = [(row["id"], row["name"], family._key(row["name"]), row.get("site", ""), row.get("dissolved", "")) for row in about]
+    links = [(row["owner"], row["id"], row.get("since", ""), row.get("until", "")) for row in about if "owner" in row]
+    intel._replace(family.FILE, family.write, (links, rows))
+    family.update(company["name"], f"Q{rows[0][0]}")
+
+
+def _write_cloud(company, now):
+    """What the company's cloud command would have printed, and who owns the documentation addresses."""
+    from . import cloud, ranges
+
+    about = company.get("cloud")
+    if not about:
+        return
+    for provider, rows in about["ranges"].items():
+        ranges.save(provider, rows)
+    known = {h["ip"] for name, h in company["hosts"].items() if h.get("ip") and name.split(".")[0] not in about["unknown"]}
+    ips = sorted(ip for ip in known if ip.startswith("192.0.2.")) + about["unseen"]
+    addresses = [{"PublicIp": ip, "AllocationId": f"eipalloc-{_digest(ip, 8)}", "NetworkInterfaceOwnerId": about["account"],
+                  "NetworkBorderGroup": about["region"]} for ip in ips]  # fmt: skip
+    records = [{"Name": f"{name}.", "Type": kind, "ResourceRecords": [{"Value": value}]} for name, kind, value in about["records"]]
+    text = json.dumps({"Addresses": addresses}) + json.dumps({"ResourceRecordSets": records})
+    cloud.add(company["name"], text, emit=lambda line: None, now=now)
+
+
+def _write_assets(company):
+    from . import assets
+
+    allowed = SimpleNamespace(name=company["name"], kind="owned")
+    for row in company.get("tracked", []):
+        assets.mark(allowed, row["hosts"], mine=row.get("mine"), tags=row.get("tags", []))
+
+
 def _decide(company, number, decision, at):
     """Something a person did after scan `number`: a decision, or a proof-of-fix scan."""
     from . import register
@@ -468,5 +510,8 @@ def create(directory, now=None):
             company = _expand(company, story)
             _write_scope(company, parts[2], now.date())
             _live(company, now)
+            _write_family(company)
+            _write_cloud(company, now)
+            _write_assets(company)
     finally:
         model.SCANS, model.STATE, register._now = saved

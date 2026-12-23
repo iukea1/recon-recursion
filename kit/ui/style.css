@@ -175,7 +175,7 @@ main:focus { outline: 0; }
 .mini { display: grid; gap: 10px; }
 .mini > div { display: flex; gap: 8px; flex-wrap: wrap; }
 
-input[type="text"], input[type="search"] { width: 100%; min-height: 40px; border: 1px solid var(--faint); border-radius: 3px; background: var(--bg); padding: 6px 12px; font-size: 16px; }
+input[type="text"], input[type="search"], select { width: 100%; min-height: 40px; border: 1px solid var(--faint); border-radius: 3px; background: var(--bg); padding: 6px 12px; font-size: 16px; }
 ::-webkit-search-cancel-button { display: none; }
 ::placeholder { color: var(--soft); opacity: 1; }
 
@@ -299,3 +299,23 @@ main { view-transition-name: view; background: var(--bg); } /* opaque, so that t
   .counts { grid-template-columns: 1fr 1fr; gap: 14px; } #toasts { left: 16px; bottom: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; transition: none !important; } }
+
+/* companies and the domains that may be theirs */
+.grid.lines { display: block; }
+.claim { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.claim .grow { flex: 1 1 260px; min-width: 0; }
+.claim .host { font-size: 18px; font-weight: 600; }
+.claim .soft { font-size: 14px; }
+.kin .row { min-height: 42px; }
+.kin .row::before { content: ""; flex: none; width: calc(var(--deep) * 22px); height: 1px; background: var(--line); margin-right: -4px; }
+.kin .row[style*="deep: 0"]::before { display: none; }
+.kin .gone .grow { text-decoration: line-through; text-decoration-color: var(--faint); }
+.off { color: var(--route); }
+.kin .row button { text-align: left; } .kin .row button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.entry label { display: grid; gap: 5px; font-weight: 580; } .entry label :is(input, select) { font-weight: 420; color: var(--ink); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 780px) { .claim .grow { flex-basis: 100%; } }
+.own .soft { font-size: 14px; } .own h3 .soft { font-weight: 420; }
+.tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.tags button { min-height: 32px; font-weight: 580; border-bottom: 2px solid var(--ink); } .tags button:hover { text-decoration: line-through; }
+.tags input[type="text"] { width: 130px; flex: 0 1 130px; min-height: 34px; font-size: 14.5px; }
