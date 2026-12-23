@@ -1,16 +1,6 @@
-description: Subdomain enumeration with screenshots (gowitness) and a port scan
-
-config:
-  dns:
-    threads: 25
-    brute_threads: 1000
-
-flags:
+description: Subdomain enumeration + screenshots + port scan (kept for existing users; prefer full)
+include:
   - subdomain-enum
-
 modules:
   - gowitness
   - portscan
-
-output_modules:
-  - subdomains

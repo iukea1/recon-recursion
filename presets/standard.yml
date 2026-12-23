@@ -1,0 +1,8 @@
+description: "Standard: passive plus web checks and screenshots. Nothing loud or invasive."
+include:
+  - subdomain-enum
+  - web
+  - web-screenshots
+exclude_flags:
+  - loud
+  - invasive

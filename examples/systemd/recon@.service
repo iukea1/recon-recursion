@@ -1,0 +1,9 @@
+# Copy both files to /etc/systemd/system/, then: systemctl enable --now recon@mycorp.timer
+[Unit]
+Description=Passive recon scan of %i
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/recon-recursion/bbot.sh scan %i passive --alerts

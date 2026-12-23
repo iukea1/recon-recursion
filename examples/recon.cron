@@ -1,0 +1,8 @@
+# Install with: crontab -e   (adjust the path and the target name)
+# Schedule only passive and standard scans: the gate refuses nuclei without a person present.
+# cron mails you any output, so successful runs go to a log and failures still reach you.
+
+# Every night at 02:17, passive
+17 2 * * * /opt/recon-recursion/bbot.sh scan mycorp passive --alerts >>/var/log/recon-mycorp.log
+# Every Sunday at 03:41, standard
+41 3 * * 0 /opt/recon-recursion/bbot.sh scan mycorp standard --alerts >>/var/log/recon-mycorp.log

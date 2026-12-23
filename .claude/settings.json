@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(make setup)",
+      "Bash(make verify)",
+      "Bash(make lint)",
+      "Bash(make check)",
+      "Bash(make test)",
+      "Bash(make lab)",
+      "Bash(./bbot.sh check:*)",
+      "Bash(./bbot.sh keys:*)",
+      "Bash(./bbot.sh diff:*)"
+    ],
+    "ask": [
+      "Bash(./bbot.sh scan:*)"
+    ],
+    "deny": [
+      "Read(./custom_bbot/.config/**)",
+      "Read(./server/.env)"
+    ]
+  }
+}

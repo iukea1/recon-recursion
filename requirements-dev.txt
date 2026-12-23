@@ -1,0 +1,4 @@
+# For tests and RECON_ENGINE=local. Normal use needs only Docker.
+# The bbot version is pinned in .bbot-version; `make setup` installs it.
+pytest==8.4.2
+shellcheck-py==0.11.0.1

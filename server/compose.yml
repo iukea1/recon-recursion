@@ -1,0 +1,51 @@
+# Optional: BBOT Server, a shared database of assets for several targets or people.
+# Based on the compose file shipped with bbot-server, with pinned versions.
+#   echo "BBOT_SERVER_API_KEY=$(python3 -c 'import uuid; print(uuid.uuid4())')" > server/.env
+#   docker compose -f server/compose.yml up -d
+name: recon-server
+
+x-server: &server
+  image: blacklanternsecurity/bbot-server:0.3.2
+  restart: unless-stopped
+  environment: &env
+    BBOT_SERVER_AUTH_ENABLED: "true"
+    BBOT_SERVER_API_KEY: ${BBOT_SERVER_API_KEY:?create server/.env first, see the top of this file}
+
+services:
+  server:
+    <<: *server
+    command: ["bbctl", "server", "start", "--api-only", "--listen", "0.0.0.0"]
+    ports:
+      - "127.0.0.1:8807:8807" # this machine only
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8807/v1/docs"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on: [mongodb, redis]
+    networks: [default, scans]
+
+  worker:
+    <<: *server
+    command: ["bbctl", "server", "start", "--worker-only"]
+    depends_on:
+      server:
+        condition: service_healthy
+
+  mongodb:
+    image: mongo:8
+    restart: unless-stopped
+    volumes:
+      - mongodb:/data/db
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+
+networks:
+  scans: # bbot.sh --server joins this network; the databases are not on it
+    name: recon-server
+
+volumes:
+  mongodb:

@@ -1,0 +1,7 @@
+description: Send every event to BBOT Server (server/compose.yml). Set modules.webhook.headers in secrets.yml.
+output_modules:
+  - webhook
+config:
+  modules:
+    webhook:
+      url: http://server:8807/v1/events/

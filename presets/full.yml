@@ -1,0 +1,8 @@
+description: "Full: standard plus DNS brute force, port scan and nuclei. Needs a person at the terminal."
+include:
+  - subdomain-enum
+  - web
+  - web-screenshots
+  - nuclei
+modules:
+  - portscan

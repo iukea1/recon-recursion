@@ -1,0 +1,17 @@
+# Copy to targets/<name>.yml. Everything in targets/ except this file and lab.yml is git-ignored.
+description: Example engagement
+
+authorization:
+  granted_by: Jane Doe, Head of IT, Example Corp # who gave written permission
+  reference: Statement of work 2026-14 # optional: contract, ticket or bounty program
+  expires: 2020-01-01 # deliberately in the past, so the example can't be scanned
+  max_intensity: standard # passive, standard or full
+
+targets: # domains (subdomains included), IP addresses or CIDR ranges
+  - example.com
+
+blacklist: # never touched, even when discovered
+  - legacy.example.com
+  - 203.0.113.0/24
+
+# strict_scope: true # scan only the exact names above, not their subdomains
