@@ -11,7 +11,7 @@ const STATES = {
 };
 
 const CERTAIN = {
-  yours: ["Yours", "You entered it, but no scan covers it"],
+  yours: ["Yours", "You said so, but no scope file covers it"],
   likely: ["Likely yours", "Its owner is one of your companies"],
   possible: ["Possibly yours", "Only a hint. Check who owns it"],
 };
@@ -54,10 +54,21 @@ export function companiesView(s, { refresh }) {
       toast(e.message, "bad");
     }
   };
+  const confirm = async (domain, row) => {
+    try {
+      await post(`/api/asset/${name}`, { hosts: [domain], mine: "yes" });
+      toast(`${domain} is confirmed and tracked`);
+      refresh();
+    } catch (e) {
+      refuse(row);
+      toast(e.message, "bad");
+    }
+  };
   const claim = (d) => {
     const row = h("div", { class: "claim" },
       h("div", { class: "grow" }, h("div", { class: "host cut" }, d.domain), h("div", { class: "soft" }, d.why.join(". "))),
       h("span", { class: d.certainty === "possible" ? "soft" : "off", tabindex: 0, tip: CERTAIN[d.certainty][1] }, CERTAIN[d.certainty][0]),
+      d.certainty === "yours" ? null : h("button", { class: "btn small", onclick: () => confirm(d.domain, row) }, "Yes, ours"),
       h("button", { class: "btn small", tip: "With permission, add it to a scope file", onclick: (e) => copy(`  - ${d.domain}`, e.currentTarget) }, "Copy for scope file"),
       h("button", { class: "btn small", onclick: () => decide(d.domain, false, row) }, "Not ours"));
     return row;

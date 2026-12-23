@@ -67,6 +67,7 @@ It is a set of small Python modules and one local web page. There is no database
 | `kit/visual.py`, `kit/jpeg.py`, `kit/retire.py` | Changed looks, and sites that could be shut down |
 | `kit/affected.py` | "Are we affected by this CVE or product?" |
 | `kit/family.py` | Companies yours owns, and domains that may be theirs |
+| `kit/assets.py` | Tags, which assets are yours and how sure that is, and the extra starting points of the next scan |
 | `kit/cloud.py`, `kit/ranges.py` | Your cloud exports compared with what is exposed, and the providers' address lists |
 | **Showing** | |
 | `kit/view.py` | Everything about one target as plain data; feeds the next three |
@@ -97,7 +98,7 @@ flowchart LR
     diff --> view
     score --> view
     playbook --> view
-    more["visual, retire, family, cloud"] --> view
+    more["visual, retire, family, cloud, assets"] --> view
     intel --> score
     view --> web --> ui[kit/ui]
     view --> report
@@ -181,7 +182,8 @@ BBOT rejects unknown preset keys, so `authorization` never reaches it. `Scope.as
 A scan is refused if:
 
 - the authorization has expired, scans are stopped, or it is outside the allowed hours
-- the targets differ from the scope file, or there are extra seeds
+- the targets differ from the scope file
+- it would start anywhere else than at those targets and at [confirmed assets](#your-assets) that the scope file covers
 - a blacklist entry from the scope file is missing
 - `scope.search_distance` is above 0
 - `strict_scope` is set but turned off
@@ -432,7 +434,7 @@ A company with a name that is already there is changed. If one line is wrong, no
 
 | Shown as | Because |
 |---|---|
-| Yours | You entered it, but no scope file covers it |
+| Yours | You entered or confirmed it, but no scope file covers it |
 | Likely yours | It is the website of a company you own, or on a certificate issued to one and shared with a domain in your scope |
 | Possibly yours | It shares a certificate with you, or a company you own has only a page there, or another company uses it too |
 | Not shown | It is in a scope file, on the blacklist, set aside with "Not ours", a hosting service, or on a certificate with more than ten domains |
@@ -440,6 +442,34 @@ A company with a name that is already there is changed. If one line is wrong, no
 A sold company stays in the list, crossed out, but its domains are not suggested. A dissolved one still counts, because its domains can outlive it. Similar names are never evidence.
 
 A suggestion is not permission. Nothing is scanned and no scope file changes until you do it. Wikidata is written by volunteers: small companies are often missing, and a missing company says nothing. The result is kept in `state/<target>/family.json`.
+
+## Your assets
+
+Under **Assets**, open any system to say "Yes, ours" or "Not ours" and to tag it. "Add asset" tracks one that no scan has found. The filter "To confirm" collects what the kit isn't sure about, and "Tracked" what you touched. The search finds tags too.
+
+```bash
+./bbot.sh assets mycorp                                             # everything, with state and confidence
+./bbot.sh assets mycorp vpn.mycorp.com --confirm --tag "Remote access,Berlin"
+./bbot.sh assets mycorp old.mycorp.com --not-ours                   # also --track, --untag and --forget
+```
+
+**Confidence.** Without an answer from you, these signs are added up. From 80% on, an asset counts as verified. Your answer always wins.
+
+| Sign | Points |
+|---|---|
+| The scope file covers it | 60 |
+| A scan of the last 60 days got an answer | +20 |
+| Its address is in your [cloud export](#cloud-match) | +20 |
+| Its address is at that provider, but not in your export | -20 |
+| It points to something that somebody else could take over | -50 |
+| Outside the scope file: you entered the domain for a [company](#companies-you-own), it is likely theirs, or possibly theirs | 90, 70 or 40 |
+| A second piece of evidence for a likely one | +15 |
+
+**The next scan.** Confirmed and verified assets become extra starting points (BBOT's `seeds`) of every normal scan, whatever the profile. So a system is looked at again even if the source that once revealed it fails or no longer lists it. The scan prints how many there are, and `--dry-run` shows it without scanning. At most 5,000 are used, your own answers first.
+
+**Confirmed is not permitted.** An asset becomes a starting point only if the scope file covers it and its blacklist doesn't. The gate checks that again by itself. Any other asset is only tracked: "Needs permission" stays until you add it to a scope file. "Not ours" takes away the starting point, but a scan can still find the asset again; to keep scans away from it, put it on the blacklist.
+
+BBOT reports a seed as "seeded" and forgets how it was found before. The kit writes the earlier path to `origins.json` in the scan folder and puts it back when it reads the scan, so the map keeps its routes. A supplier's assets can be tagged, but never confirmed. Everything is kept in `state/<target>/assets.json`.
 
 ## Cloud match
 
@@ -514,6 +544,7 @@ Every profile can be started from here. `full`, and any other profile that is as
 | `GET /export/<target>/<file>`, `/shot/<target>/<scan>/<file>` | Downloads and screenshots |
 | `POST /api/scan/<target>`, `/api/verify/<target>/<id>` | Start a job; one at a time |
 | `POST /api/issue/<target>/<id>` | `accept`, `reopen`, `assign`, `note`, `close` |
+| `POST /api/asset/<target>` | `hosts` with `mine` (`yes`, `no` or empty), `tags` or `forget` |
 | `POST /api/company/<target>` | `enter`, `remove` or `import` companies |
 | `POST /api/domain/<target>` | Set a suggested domain aside, or restore it |
 | `POST /api/stop`, `/api/resume` | Emergency stop |

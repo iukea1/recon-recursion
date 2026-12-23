@@ -12,12 +12,13 @@ from urllib.parse import quote, urlsplit
 import kit
 
 from . import KitError, cloud, family, intel, limits, model, playbook, register, retire, rules, scope, score, visual
+from . import assets as owned
 
 UNRESOLVED = ("open", "unseen")  # "unseen" was not seen lately, but nothing shows that it was fixed
 MAX_NODES = 250
 MAX_ISSUES_PER_HOST = 6
 
-KEPT = ("register.json", "family.json", "cloud.json")
+KEPT = ("register.json", "family.json", "cloud.json", "assets.json")
 
 _lock = threading.RLock()
 _states = {}  # target -> (signature, State without the parts that depend on the clock)
@@ -37,6 +38,7 @@ SOURCES = {
     "Microsoft tenant": "azure_tenant",
     "port scan": "portscan",
     "similar name": "lookalike",
+    "confirmed by you": "confirmed",
 }
 SOURCES = {module: words for words, modules in SOURCES.items() for module in modules.split()}
 ON_PAGE = {"excavate": "link", "sslcert": "certificate", "http": "redirect", "robots": "robots.txt"}
@@ -80,6 +82,7 @@ def build(target, demo=False):
     info["open"] = len(unresolved)
     info["new"] = sum(i["new"] for i in unresolved)
     info["top_score"] = max((i["score"]["value"] for i in unresolved), default=0)
+    info["seeds"] = len(owned.seeds(body["assets"]))
     info["last_scan"] = body["scans"][0]["at"] if body["scans"] else None
     return {"target": info, "generated": iso(_now()), **body, "demo": demo}
 
@@ -108,6 +111,7 @@ def _info(allowed, name, demo):
         "open": 0,
         "new": 0,
         "top_score": 0,
+        "seeds": 0,
         "last_scan": None,
     }
 
@@ -203,6 +207,15 @@ def _build(allowed, issues):
     matched = cloud.compare(target, assets, allowed.targets, summaries[0]["at"] if summaries else None)
     for asset in assets:
         asset["cloud"] = matched["hosts"].get(asset["host"]) if matched else None
+    related = family.build(allowed, [c for snap in newest.values() for c in snap.certificates], _others(target))
+    discovered = tree(allowed, assets, rated)
+    unresolved = [i for i in rated if i["status"] in UNRESOLVED]
+    assets = owned.judge(allowed, assets, unresolved, related["domains"])
+    answers = {a["host"]: a["mine"]["state"] for a in assets if a["mine"]["tracked"]}
+    related["domains"] = [d for d in related["domains"] if answers.get(d["domain"]) != "rejected"]
+    for domain in related["domains"]:
+        if answers.get(domain["domain"]) == "confirmed":
+            domain.update(certainty="yours", why=["You confirmed it", *domain["why"]])
     scans = sorted(issues["scans"], key=lambda s: s["at"], reverse=True)
     health = scans[0]["health"] if scans else {"ok": True, "failed": {}, "skipped": {}, "blind": []}
     if damaged := len(issues.get("unreadable", ())):
@@ -211,9 +224,9 @@ def _build(allowed, issues):
         "intel_updated": known.updated,
         "issues": rated,
         "assets": assets,
-        "map": tree(allowed, assets, rated),
+        "map": discovered,
         "cloud": matched and {key: value for key, value in matched.items() if key != "hosts"},
-        "family": family.build(allowed, [c for snap in newest.values() for c in snap.certificates], _others(target)),
+        "family": related,
         "health": health,
         "trend": register.trend(issues),
         "time_to_fix": register.time_to_fix(issues),
@@ -374,6 +387,7 @@ LISTED = {
     "zone transfer": "Listed in a zone transfer",
     "Microsoft tenant": "Listed in the Microsoft tenant",
     "similar name": "Registered with a similar name",
+    "confirmed by you": "Added by you",
 }
 MENTIONED = {
     "link": "Linked on",

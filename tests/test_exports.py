@@ -34,6 +34,7 @@ def state(*issues, **changes):
         "last_seen": "2026-12-20T00:00:00Z",
         "path": [{"type": "DNS_NAME", "value": "dev.corp.test", "module": "crt", "text": ""}],
         "cloud": {"verdict": "missing", "text": "Runs at AWS"},
+        "mine": {"state": "confirmed", "score": 90, "tags": ["=1", "Berlin"]},
     }  # fmt: skip
     trend = [
         {"at": "2026-12-01T00:00:00Z", "open": 4, "new": 0, "fixed": 0},
@@ -57,6 +58,7 @@ def test_issues_csv():
 def test_assets_csv():
     (row,) = rows(exports.assets_csv(state(ISSUE)))
     assert row["ports"] == "80; 443" and row["technologies"] == "nginx 1.2" and row["sites"] == "https://dev.corp.test/"
+    assert (row["ownership"], row["confidence"], row["tags"]) == ("confirmed", "90", "'=1; Berlin")
 
 
 @pytest.mark.parametrize("bad", ["=cmd|' /C calc'!A0", "+1", "-1", "@SUM(A1)", "\t=1", " =1", "\r\n=1", "|x"])

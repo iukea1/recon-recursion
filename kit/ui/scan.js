@@ -46,7 +46,7 @@ export function scanDialog(target, profiles, preset, start) {
       more.filter(allowed).length ? h("details", null, h("summary", null, "Other profiles"), h("div", { class: "filters" }, more.filter(allowed).map((x) => h("button", { "aria-pressed": String(choice === x.name), tip: x.description, onclick: () => { choice = x.name; paint(); body.querySelector("details").open = true; } }, x.name)))) : null,
       loud ? typed : null,
       closed ? h("div", { class: "state warn" }, closed) : null,
-      h("div", { class: "tools" }, h("span", { class: "grow soft", tip: () => h("div", null, target.targets.join(", ")) }, `Allowed by ${target.granted_by.split(",")[0]} until ${target.expires}`), button));
+      h("div", { class: "tools" }, h("span", { class: "grow soft", tip: () => h("div", null, target.targets.join(", ")) }, `Allowed by ${target.granted_by.split(",")[0]} until ${target.expires}${target.seeds ? `. Starts at ${target.seeds} known assets` : ""}`), button));
     loud ? typed.focus() : body.querySelector('[aria-pressed="true"]')?.focus();
   };
   paint();

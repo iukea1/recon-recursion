@@ -95,6 +95,10 @@ companies:
     certificates:
       - {host: shop.northwind-robotics.example, org: "", domains: [northwind-robotics.example, northwind-parts.example]}
       - {host: www.tinkerfox.example, org: "Tinkerfox, Inc.", domains: [tinkerfox.example, tinkerfox-cloud.example]}
+    tracked:
+      - {hosts: [shop.northwind-robotics.example], mine: "yes", tags: [Crown jewel, Payments]}
+      - {hosts: [portal.northwind-robotics.example, sso.northwind-robotics.example], tags: [Customers]}
+      - {hosts: [northwind-parts.example], mine: "yes", tags: [Resellers]}
     cloud:
       account: "111122223333"
       region: eu-central-1

@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import (
+    assets,
     PRESETS, KitError, affected, check, cloud, diff, family, feeds, gate, intel, keys, limits, model, ranges, report, scanner,
     scope, view, web,
 )  # fmt: skip
@@ -144,6 +145,29 @@ def cmd_family(args):
         print(_plain(f"  {d['certainty']:8}  {d['domain']}  {'; '.join(d['why'])}"))
     print("\nNothing was scanned. Get permission before you add one to a scope file." if found["domains"] else
           "\nNo other domains found in these sources.")  # fmt: skip
+    return 0
+
+
+def cmd_assets(args):
+    allowed = scope.load(args.target)
+    mine = "yes" if args.confirm else "no" if args.not_ours else None
+    if args.forget:
+        assets.forget(args.target, args.host)
+    elif mine or args.track or args.tag or args.untag:
+        assets.mark(allowed, args.host, mine=mine, add=(args.tag or "").split(","), drop=(args.untag or "").split(","))
+    rows = view.build(args.target)["assets"]
+    if args.host and not args.forget:
+        wanted = {assets._host(host) for host in args.host}
+        rows = [row for row in rows if row["host"] in wanted]
+    if args.json:
+        print(json.dumps(rows, indent=2))
+        return 0
+    for row in rows:
+        about = row["mine"]
+        tags = f"  [{', '.join(about['tags'])}]" if about["tags"] else ""
+        wait = {"outside": "  (no scope file covers it)", "excluded": "  (on the blacklist)"}.get(about["scope"], "")
+        print(_plain(f"  {about['state']:9}  {about['score']:3}%  {row['host']}{tags}{wait}"))
+    print(f"{len(rows)} assets, {len(assets.seeds(rows))} of them are starting points for the next scan")
     return 0
 
 
@@ -321,6 +345,17 @@ def parser():
     o.add_argument("--sold", metavar="DATE", help="with --enter: when it left the family")
     o.add_argument("--owner", help="with --enter: which of your companies owns it")
     o.set_defaults(run=cmd_family)
+    w = sub.add_parser("assets", help="tag assets, and confirm which ones are yours")
+    w.add_argument("target")
+    w.add_argument("host", nargs="*", help="host names or IP addresses; without any, all are listed")
+    answer = w.add_mutually_exclusive_group()
+    answer.add_argument("--confirm", action="store_true", help="they are yours: the next scan starts at them too")
+    answer.add_argument("--not-ours", action="store_true", help="they are not yours")
+    answer.add_argument("--track", action="store_true", help="keep an eye on them, undecided")
+    answer.add_argument("--forget", action="store_true", help="delete your answer and tags")
+    w.add_argument("--tag", metavar="TAGS", help="add tags, separated by commas")
+    w.add_argument("--untag", metavar="TAGS", help="take tags away")
+    w.set_defaults(run=cmd_assets)
     x = sub.add_parser("cloud", help="compare what is exposed with what your cloud accounts say you own")
     x.add_argument("target")
     x.add_argument("--add", action="store_true", help="read the output of a cloud command from standard input")
@@ -345,7 +380,7 @@ def parser():
     u.set_defaults(run=cmd_ui)
     demo = sub.add_parser("demo", help="same as ui --demo")
     demo.set_defaults(run=cmd_ui, demo=True)
-    for command in (c, k, d, i, a, o, x):
+    for command in (c, k, d, i, a, o, w, x):
         command.add_argument("--json", action="store_true", help="machine-readable output")
     return p
 

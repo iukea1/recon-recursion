@@ -70,6 +70,14 @@ Enter your acquisitions, import them from a spreadsheet, or name your company on
 
 [How it decides](DOCUMENTATION.md#companies-you-own)
 
+### Confirm what is yours
+
+Tag assets and confirm the ones you own. Clear cases are verified for you, with the evidence. The next scan starts at all of them, so a known system isn't lost when a public source forgets it.
+
+![An asset with its tags, the question whether it is yours, and how sure the app is](docs/images/ui-asset.png)
+
+Only assets inside your scope file are scanned. The rest are tracked until you have permission. [How it scores](DOCUMENTATION.md#your-assets)
+
 ### Compare with your cloud
 
 Systems that run at a cloud provider but in none of your accounts, and systems in your accounts that no scan has seen. Works with AWS, Azure, Google Cloud and Cloudflare. The kit never gets a key: you run a read-only command and pipe in its output.
@@ -182,6 +190,7 @@ Everything also works without the app.
 | `./bbot.sh affected mycorp CVE-2021-41773` | Search saved scans for a CVE or product |
 | `./bbot.sh family mycorp "My Company"` | List the companies yours owns, and domains that may be yours |
 | `./bbot.sh family mycorp --import < list.csv` | Enter your own acquisitions. `--enter` adds a single one |
+| `./bbot.sh assets mycorp <host> --confirm --tag Berlin` | Confirm and tag an asset. Without a host, list them all |
 | `... \| ./bbot.sh cloud mycorp --add` | Compare what is exposed with your cloud accounts |
 | `./bbot.sh report mycorp` | Write the one-page report |
 | `./bbot.sh feed mycorp` | Send issue changes to Splunk or Elastic. Add `--print` for JSON |

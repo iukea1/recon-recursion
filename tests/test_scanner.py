@@ -12,7 +12,7 @@ import time
 import pytest
 import yaml
 
-from kit import KitError, checks, diff, gate, intel, limits, model, register, scanner, scope
+from kit import KitError, assets, checks, diff, gate, intel, limits, model, register, scanner, scope
 
 FAKE = """#!{python}
 import json, os, pathlib, signal, sys, time
@@ -101,7 +101,7 @@ def bbot(monkeypatch, tmp_path):
 
     def plan(allowed=None, **what):
         chosen = allowed or make_scope()
-        monkeypatch.setattr(scope, "load", lambda name: chosen)
+        monkeypatch.setattr(scope, "load", lambda name, *_: chosen)
         (home / "plan.json").write_text(json.dumps(what))
 
     plan.started = lambda: (home / "seen.json").exists()
@@ -155,6 +155,25 @@ def test_changes_are_written(bbot, monkeypatch):
     assert len(result["changes"]["findings"]["new"]) == 1
     assert "New findings" in (result["dir"] / "changes.md").read_text()
     assert any("compared with acme.lab.20270101-000000" in line for line in said)
+
+
+def test_known_assets_are_starting_points_and_keep_their_history(bbot):
+    found = {"type": "DNS_NAME", "host": "dev.example.com", "data": "dev.example.com", "resolved_hosts": ["192.0.2.9"],
+             "module": "crt", "uuid": "DNS_NAME:dev", "parent_chain": ["DNS_NAME:dev"]}  # fmt: skip
+    bbot(events=[found, SITE])
+    scanner.run("acme", "lab", emit=quiet)
+    assert "seeds" not in yaml.safe_load(bbot.seen()["preset"])  # nothing was known yet
+    allowed = make_scope()
+    assets.mark(allowed, ["vpn.example.com", "elsewhere.test"], mine="yes")
+    assets.mark(allowed, ["shop.example.com"], mine="no")
+    bbot(allowed, events=[{**found, "module": "SEED"}, SITE])
+    said = []
+    result = scanner.run("acme", "lab", emit=said.append)
+    preset = yaml.safe_load(bbot.seen()["preset"])
+    assert preset["targets"] == ["example.com", "192.0.2.0/24"]
+    assert preset["seeds"] == ["example.com", "192.0.2.0/24", "vpn.example.com", "dev.example.com"]
+    assert any("2 known assets" in line for line in said)
+    assert [step["module"] for step in model.load(result["dir"]).hosts["dev.example.com"]["path"]] == ["crt"]
 
 
 def test_docker_never_installs_tools(bbot, monkeypatch):

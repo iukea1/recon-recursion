@@ -192,7 +192,7 @@ def html(state):
         (urgent, "critical"),
         (len(recent), f"fixed in {RECENT_DAYS} days"),
         ("n/a" if speed is None else _count(max(round(speed), 1), "day"), "typical time to fix"),
-        (len(state["assets"]), "systems found"),
+        (sum(bool(a["last_seen"]) for a in state["assets"]), "systems found"),
     )
     blind = [escape(text) for text in state["health"]["blind"]]
     unseen = sum(i["status"] == "unseen" for i in issues)

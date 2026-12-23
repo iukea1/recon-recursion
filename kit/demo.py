@@ -12,6 +12,7 @@ import re
 import shutil
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import yaml
@@ -434,6 +435,14 @@ def _write_cloud(company, now):
     cloud.add(company["name"], text, emit=lambda line: None, now=now)
 
 
+def _write_assets(company):
+    from . import assets
+
+    allowed = SimpleNamespace(name=company["name"], kind="owned")
+    for row in company.get("tracked", []):
+        assets.mark(allowed, row["hosts"], mine=row.get("mine"), tags=row.get("tags", []))
+
+
 def _decide(company, number, decision, at):
     """Something a person did after scan `number`: a decision, or a proof-of-fix scan."""
     from . import register
@@ -503,5 +512,6 @@ def create(directory, now=None):
             _live(company, now)
             _write_family(company)
             _write_cloud(company, now)
+            _write_assets(company)
     finally:
         model.SCANS, model.STATE, register._now = saved
