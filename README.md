@@ -62,9 +62,11 @@ A new vulnerability is in the news. Type its CVE number or a product name, and s
 
 ### Find companies and domains you forgot
 
-Name your company once. The kit lists what it owns, what it sold, and the domains that may be yours but no scan covers. It reads a public list as a whole, so nobody learns who you are looking at. Nothing is scanned until you give permission.
+Enter your acquisitions, import them from a spreadsheet, or name your company once and let the kit look them up. It lists what you own, what it sold, and the domains that may be yours but no scan covers. The lookup reads a public list as a whole, so nobody learns who you are looking at. Nothing is scanned until you give permission.
 
 ![Domains that may belong to subsidiaries, with the evidence, above the tree of companies](docs/images/ui-companies.png)
+
+![A form for a company's name, domains, dates and owner](docs/images/ui-company.png)
 
 [How it decides](DOCUMENTATION.md#companies-you-own)
 
@@ -179,6 +181,7 @@ Everything also works without the app.
 | `./bbot.sh verify mycorp <issue>` | Check whether one issue is fixed |
 | `./bbot.sh affected mycorp CVE-2021-41773` | Search saved scans for a CVE or product |
 | `./bbot.sh family mycorp "My Company"` | List the companies yours owns, and domains that may be yours |
+| `./bbot.sh family mycorp --import < list.csv` | Enter your own acquisitions. `--enter` adds a single one |
 | `... \| ./bbot.sh cloud mycorp --add` | Compare what is exposed with your cloud accounts |
 | `./bbot.sh report mycorp` | Write the one-page report |
 | `./bbot.sh feed mycorp` | Send issue changes to Splunk or Elastic. Add `--print` for JSON |

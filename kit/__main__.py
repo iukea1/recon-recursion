@@ -112,9 +112,24 @@ def cmd_affected(args):
 
 def cmd_family(args):
     scope.load(args.target)
-    print("Reading Wikidata's list of companies (about 7 MB a week) ...", file=sys.stderr)
-    family.refresh()
-    family.update(args.target, args.company)
+    if args.import_list:
+        text = sys.stdin.read(family.MAX_LIST + 1)
+        if len(text) > family.MAX_LIST:
+            raise KitError("the list is too large; at most 2 MB")
+        print(f"Saved {family.enter(args.target, family.read_list(text))} companies.", file=sys.stderr)
+    elif args.enter:
+        if not args.company:
+            raise KitError('which company? For example: family mycorp "Tinkerfox" --enter --domains tinkerfox.com')
+        about = {"name": args.company, "domains": args.domains, "since": args.acquired, "until": args.sold, "owner": args.owner}
+        family.enter(args.target, [about])
+    elif args.remove:
+        family.remove(args.target, args.company or "")
+    elif any((args.domains, args.acquired, args.sold, args.owner)):
+        raise KitError("add --enter to save what you know about this company")
+    elif args.company or family.load(args.target).get("id") or not family.load(args.target).get("entered"):
+        print("Reading Wikidata's list of companies (about 7 MB a week) ...", file=sys.stderr)
+        family.refresh()
+        family.update(args.target, args.company)
     found = view.build(args.target)["family"]
     if args.json:
         print(json.dumps(found, indent=2))
@@ -297,6 +312,14 @@ def parser():
     o = sub.add_parser("family", help="list the companies yours owns, and domains that may be yours")
     o.add_argument("target")
     o.add_argument("company", nargs="?", help="its name or Wikidata number, only needed once")
+    what = o.add_mutually_exclusive_group()
+    what.add_argument("--enter", action="store_true", help="save this company yourself, or change it")
+    what.add_argument("--remove", action="store_true", help="delete what you entered about this company")
+    what.add_argument("--import", dest="import_list", action="store_true", help="read a CSV list from standard input")
+    o.add_argument("--domains", help="with --enter: its domains, separated by commas")
+    o.add_argument("--acquired", metavar="DATE", help="with --enter: 2025 or 2025-04-01")
+    o.add_argument("--sold", metavar="DATE", help="with --enter: when it left the family")
+    o.add_argument("--owner", help="with --enter: which of your companies owns it")
     o.set_defaults(run=cmd_family)
     x = sub.add_parser("cloud", help="compare what is exposed with what your cloud accounts say you own")
     x.add_argument("target")

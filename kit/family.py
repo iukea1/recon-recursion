@@ -1,6 +1,6 @@
 """Which companies belong to yours, and which domains may belong to them.
 
-The ownership graph is Wikidata's, downloaded whole, so nobody learns which company we look at.
+You can enter companies yourself. The ownership graph is Wikidata's, downloaded whole, so nobody learns which company we look at.
 Domains come from those companies' websites and from certificates that past scans read.
 
 Everything here is a suggestion. Owning a company is no permission to scan it: nothing is added
@@ -8,12 +8,14 @@ to a scope file or scanned from here, and one suggestion never leads to the next
 """
 
 import csv
+import datetime as dt
 import gzip
 import io
 import json
 import os
 import re
 import sqlite3
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -228,6 +230,9 @@ def _sites(text):
 # What we keep per target
 
 
+_writing = threading.Lock()
+
+
 def _file(target):
     return model.STATE / target / "family.json"
 
@@ -268,36 +273,168 @@ def update(target, company=None):
                 # A sold company's website can lead to its buyer.
                 site["shared"] = number != root and any(n not in family for n in others)
             rows.append({"id": f"Q{number}", "name": label, **about, "dissolved": dissolved, "domains": domains})
-    data = {"id": f"Q{root}", "name": name, "at": intel._now(), "companies": _in_order(rows)}
-    _save(target, {**data, "not_ours": known.get("not_ours", [])})
+    with _writing:
+        data = {**load(target), "id": f"Q{root}", "name": name, "at": intel._now(), "companies": _in_order(rows)}
+        _save(target, data)
     return data
 
 
 def _in_order(rows):
-    """Each company below its owner, and sold ones last."""
-    below = {}
+    """Each company below its owner, and sold ones last. A sold company takes along what it owned."""
+    known, below = {row["id"] for row in rows}, {}
     for row in rows:
-        below.setdefault(row["parent"] if row["depth"] else None, []).append(row)
-    done, stack = [], list(below.get(None, []))
-    seen = set()
-    while stack:
-        row = stack.pop()
-        if row["id"] in seen:
-            continue
+        below.setdefault(row["parent"] if row["parent"] in known else "", []).append(row)
+    done, seen = [], set()
+
+    def visit(row, depth, sold):
+        if row["id"] in seen or depth > 2 * MAX_DEPTH:
+            return
         seen.add(row["id"])
-        done.append(row)
-        stack += [r for r in reversed(below.get(row["id"], [])) if r["depth"] == row["depth"] + 1]
-    return done + [row for row in rows if row["id"] not in seen]
+        until = row["until"] or ("" if row.get("entered") else sold)
+        done.append({**row, "depth": depth, "until": until})
+        for child in sorted(below.get(row["id"], []), key=lambda r: (_is_past(r["until"]), r["name"].casefold())):
+            visit(child, depth + 1, until)
+
+    for row in below.get("", []):
+        visit(row, 0, "")
+    for row in rows:  # companies that own each other in a circle
+        visit(row, 0, "")
+    return done
+
+
+def _is_past(date):
+    return bool(date) and (date == "unknown" or date <= intel._now()[:10])
+
+
+# What you enter yourself
+
+FIELDS = {  # column names of a list, as people write them
+    "name": "company name subsidiary acquisition target",
+    "domains": "domains domain website websites site url",
+    "since": "acquired since date closed bought year",
+    "until": "sold until divested",
+    "owner": "owner parent",
+}
+MAX_ENTERED, MAX_LIST = 2000, 2 * 2**20
+
+
+def _entry(row):
+    """One company as a person typed it, checked. KitError says what is wrong."""
+    given = {key: " ".join(str(row.get(key) or "").split()) for key in FIELDS}
+    name = given["name"]
+    if not name or len(name) > 200:
+        raise KitError("enter the company's name")
+    domains = []
+    for text in re.split(r"[\s,;|]+", given["domains"]):
+        if not text:
+            continue
+        try:
+            host = urlsplit(text if "://" in text else f"//{text}").hostname
+        except ValueError:
+            host = ""
+        domain = registered(host)
+        if not domain:
+            raise KitError(f"'{text[:80]}' is not a domain ({name})")
+        if domain not in domains:
+            domains.append(domain)
+    for key in ("since", "until"):
+        if given[key] and not _is_date(given[key]):
+            raise KitError(f"write the date '{given[key][:40]}' as 2025 or 2025-04-01 ({name})")
+    if given["since"] and given["until"] and given["until"] < given["since"][: len(given["until"])]:
+        raise KitError(f"{name} can't be sold before it was acquired")
+    if given["owner"] and _key(given["owner"]) == _key(name):
+        raise KitError(f"{name} can't own itself")
+    return {"name": name, "domains": domains, "since": given["since"], "until": given["until"], "owner": given["owner"][:200]}
+
+
+def _is_date(text):
+    match = re.fullmatch(r"([12]\d{3})(?:-(\d\d)(?:-(\d\d))?)?", text)
+    try:
+        return bool(match and dt.date(int(match[1]), int(match[2] or 1), int(match[3] or 1)))
+    except ValueError:
+        return False
+
+
+def enter(target, rows, was=""):
+    """Add companies, or change those with the same name. All of them or, if one is wrong, none. Returns how many.
+
+    `was` is the earlier name of a single company that gets a new one.
+    """
+    entries = [_entry(row) for row in rows]
+    if not entries:
+        raise KitError("there is no company in this list")
+    with _writing:
+        data = load(target)
+        known = {_key(e["name"]): e for e in data.get("entered", [])}
+        if was:
+            known.pop(_key(was), None)
+        known |= {_key(e["name"]): e for e in entries}
+        if len(known) > MAX_ENTERED:
+            raise KitError(f"at most {MAX_ENTERED} companies can be entered")
+        ours = {d for e in entries for d in e["domains"]}
+        left = [d for d in data.get("not_ours", []) if d not in ours]
+        _save(target, {**data, "entered": list(known.values()), "not_ours": left})
+    return len(entries)
+
+
+def remove(target, name):
+    with _writing:
+        data = load(target)
+        left = [e for e in data.get("entered", []) if _key(e["name"]) != _key(name)]
+        if len(left) == len(data.get("entered", [])):
+            raise KitError(f"you have not entered a company called '{model.mask(name)[:80]}'")
+        _save(target, {**data, "entered": left})
+
+
+def read_list(text):
+    """The companies in a CSV file, as spreadsheets save it. Its first line names the columns."""
+    lines = text.lstrip("\ufeff").strip().splitlines()
+    if not lines:
+        raise KitError("the list is empty")
+    mark = max(",;\t", key=lines[0].count)
+    header, *rows = csv.reader(lines, delimiter=mark)
+    columns = {}
+    for number, title in enumerate(header):
+        word = title.strip().casefold()
+        field = next((f for f, names in FIELDS.items() if word in names.split()), None)
+        if field and field not in columns:
+            columns[field] = number
+    if "name" not in columns:
+        raise KitError("the first line must name the columns: company,domains,acquired,sold,owner")
+    rows = [row for row in rows if any(cell.strip() for cell in row)]
+    return [{field: row[n] for field, n in columns.items() if n < len(row)} for row in rows]
+
+
+def _together(data):
+    """What the public list says, with what you entered on top. Yours wins."""
+    rows = {row["id"]: {**row, "domains": [dict(d) for d in row["domains"]]} for row in data.get("companies", [])}
+    ids = {_key(row["name"]): row["id"] for row in reversed(list(rows.values()))}
+    entered = data.get("entered", [])
+    for e in entered:
+        key = _key(e["name"])
+        if key not in ids:
+            ids[key] = f"own-{key}"
+            blank = {"parent": data.get("id") or "", "depth": 0, "since": "", "dissolved": "", "domains": []}
+            rows[ids[key]] = {"id": ids[key], "name": e["name"], **blank}
+    for e in entered:
+        row = rows[ids[_key(e["name"])]]
+        row |= {"entered": True, "until": e["until"], "since": e["since"] or row["since"]}
+        if e["owner"]:
+            row["parent"] = ids.get(_key(e["owner"]), row["parent"])
+        said = [{"domain": d, "own": True, "shared": False, "entered": True} for d in e["domains"]]
+        row["domains"] = said + [d for d in row["domains"] if d["domain"] not in e["domains"]]
+    return _in_order(list(rows.values()))
 
 
 def decide(target, domain, ours):
     """Remember that a suggested domain is not ours, or take that back."""
-    data = load(target)
-    rejected = set(data.get("not_ours", []))
     if not ours and registered(domain) != domain:
         raise KitError("that is not a domain")
-    (rejected.discard if ours else rejected.add)(domain)
-    _save(target, {**data, "not_ours": sorted(rejected)})
+    with _writing:
+        data = load(target)
+        rejected = set(data.get("not_ours", []))
+        (rejected.discard if ours else rejected.add)(domain)
+        _save(target, {**data, "not_ours": sorted(rejected)})
 
 
 # What the page shows
@@ -316,7 +453,7 @@ def build(allowed, certificates=(), others=()):
     from .checks import SHARED_DNS
 
     data = load(allowed.name)
-    known, reasons = {}, {}
+    known, reasons, said = {}, {}, set()
 
     def suggest(domain, strong, text, company=""):
         found = reasons.setdefault(domain, {"strong": False, "company": company, "why": []})
@@ -325,24 +462,31 @@ def build(allowed, certificates=(), others=()):
         if text not in found["why"]:
             found["why"].append(text)
 
-    companies, names = [], {row["id"]: model.mask(row["name"]) for row in data.get("companies", [])}
-    for row in data.get("companies", []):
-        status = "sold" if row["until"] else "dissolved" if row["dissolved"] else "owned"
+    rows = _together(data)
+    companies, names = [], {row["id"]: model.mask(row["name"]) for row in rows}
+    for row in rows:
+        status = "sold" if _is_past(row["until"]) else "dissolved" if row["dissolved"] else "owned"
         name = model.mask(row["name"])
         if status != "sold":
             known[_key(row["name"])] = name
             for site in row["domains"]:
-                text = f"Website of {name}"
+                text = f"You entered it for {name}" if site.get("entered") else f"Website of {name}"
                 if site["shared"]:
                     text += ", and of a company outside the family"
                 elif not site["own"]:
                     text += " is a part of this domain"
+                if site.get("entered"):
+                    said.add(site["domain"])
                 suggest(site["domain"], site["own"] and not site["shared"], text, name)
         companies.append(
             {
                 "id": row["id"], "name": name, "parent": names.get(row["parent"], ""), "depth": row["depth"],
                 "since": row["since"], "until": row["until"], "status": status,
-                "domains": [{"domain": s["domain"], "state": _state(allowed, others, s["domain"])} for s in row["domains"]],
+                "entered": bool(row.get("entered")),
+                "domains": [
+                    {"domain": s["domain"], "entered": bool(s.get("entered")), "state": _state(allowed, others, s["domain"])}
+                    for s in row["domains"]
+                ],
             }  # fmt: skip
         )
     for cert in certificates:
@@ -359,11 +503,11 @@ def build(allowed, certificates=(), others=()):
             continue
         if _state(allowed, others, domain) != "open":
             continue
-        domains.append({"domain": domain, "certainty": "likely" if found["strong"] else "possible",
+        domains.append({"domain": domain, "certainty": "yours" if domain in said else "likely" if found["strong"] else "possible",
                         "company": found["company"], "why": found["why"][:5]})  # fmt: skip
     return {
         "id": data.get("id"), "name": model.mask(data.get("name") or ""), "at": data.get("at"), "companies": companies,
-        "domains": sorted(domains, key=lambda d: (d["certainty"] != "likely", d["domain"])), "not_ours": sorted(rejected),
+        "domains": sorted(domains, key=lambda d: (("yours", "likely", "possible").index(d["certainty"]), d["domain"])), "not_ours": sorted(rejected),
     }  # fmt: skip
 
 

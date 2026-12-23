@@ -86,6 +86,67 @@ def test_certificates(org, extra, expected):
     assert "acme-shop.net" not in {d["domain"] for d in family.build(allowed(), [unrelated])["domains"]}
 
 
+def test_companies_can_be_entered_without_the_public_list():
+    family._graph().unlink()
+    family.enter("t", [{"name": "Fox Ltd", "domains": "https://www.fox.co.uk/about, fox.io", "since": "2025"},
+                       {"name": "Cub", "domains": "cub.com", "owner": "fox"}, {"name": "Gone", "domains": "gone.com", "until": "2020-02"}])  # fmt: skip
+    built = family.build(allowed())
+    assert [(c["name"], c["depth"], c["status"]) for c in built["companies"]] == [
+        ("Fox Ltd", 0, "owned"), ("Cub", 1, "owned"), ("Gone", 0, "sold")]  # fmt: skip
+    assert {d["domain"]: d["certainty"] for d in built["domains"]} == dict.fromkeys(["fox.co.uk", "fox.io", "cub.com"], "yours")
+
+
+def test_what_you_enter_wins_and_survives_an_update():
+    family.update("t", "Q1")
+    family.enter("t", [{"name": "Sold Ltd", "domains": "sold.com"}, {"name": "bolt", "until": "2024-01-01"}, {"name": "New"}])
+    family.update("t")
+    status = {c["name"]: (c["status"], c["parent"]) for c in family.build(allowed())["companies"]}
+    assert status["Sold Ltd"][0] == "owned" and status["Bolt GmbH"][0] == "sold" and status["New"] == ("owned", "Acme Inc.")
+    assert status["Deep"][0] == "sold"  # went with its owner
+    family.remove("t", "Bolt")
+    assert {c["name"]: c["status"] for c in family.build(allowed())["companies"]}["Deep"] == "owned"
+    with pytest.raises(KitError, match="not entered"):
+        family.remove("t", "Bolt")
+
+
+def test_a_company_can_be_renamed_and_a_domain_taken_back():
+    family.decide("t", "fox.io", False)
+    family.enter("t", [{"name": "Fxo"}])
+    family.enter("t", [{"name": "Fox", "domains": "fox.io"}], was="Fxo")
+    built = family.build(allowed())
+    assert [c["name"] for c in built["companies"]] == ["Fox"] and built["domains"][0]["domain"] == "fox.io"
+
+
+def test_owners_in_a_circle_are_still_shown():
+    family.enter("t", [{"name": "A1", "owner": "B1"}, {"name": "B1", "owner": "A1"}])
+    assert {c["name"] for c in family.build(allowed())["companies"]} == {"A1", "B1"}
+
+
+@pytest.mark.parametrize("row, message", [
+    ({"name": " "}, "name"),
+    ({"name": "X", "domains": "localhost"}, "not a domain"),
+    ({"name": "X", "domains": "co.uk"}, "not a domain"),
+    ({"name": "X", "since": "4/1/2025"}, "2025-04-01"),
+    ({"name": "X", "since": "2025-02-30"}, "2025-04-01"),
+    ({"name": "X", "since": "2025", "until": "2024"}, "before"),
+    ({"name": "X", "owner": "X Inc."}, "itself"),
+])  # fmt: skip
+def test_a_wrong_entry_saves_nothing(row, message):
+    with pytest.raises(KitError, match=message):
+        family.enter("t", [{"name": "Fine"}, row])
+    assert family.load("t") == {}
+
+
+def test_a_spreadsheet_list():
+    text = "\ufeffCompany;Website;Acquired;Notes;Parent\r\nFox;fox.io fox.com;2025-04-01;secret;\r\n;;;;\r\nCub;;;;Fox\r\n"
+    assert family.enter("t", family.read_list(text)) == 2
+    saved = family.load("t")["entered"]
+    assert saved[0]["domains"] == ["fox.io", "fox.com"] and saved[1]["owner"] == "Fox" and "secret" not in str(saved)
+    for bad in ("", "a,b\n1,2"):
+        with pytest.raises(KitError):
+            family.read_list(bad)
+
+
 def test_the_download_is_the_whole_list(monkeypatch):
     asked = []
     entity = "http://www.wikidata.org/entity/"

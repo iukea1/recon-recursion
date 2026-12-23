@@ -28,7 +28,7 @@ options=(--rm)
 for arg in "$@"; do
     [ "$arg" = -- ] && break
     [ "$arg" = --server ] && options+=(--network recon-server)
-    [ "$arg" = --add ] && options+=(-i) # `cloud --add` reads a pipe
+    [ "$arg" = --add ] || [ "$arg" = --import ] && options+=(-i) # these read a pipe
 done
 port="${RECON_UI_PORT:-8808}"
 case "${1:-}" in

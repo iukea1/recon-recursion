@@ -485,6 +485,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self._scan(self._target(target), body), 202)
             case ["api", "domain", target]:
                 self._json(self._domain(self._target(target), body))
+            case ["api", "company", target]:
+                self._json(self._company(self._target(target), body))
             case ["api", "stop" | "resume" as action]:
                 self._json(self._pause(action, body))
             case _:
@@ -592,6 +594,24 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(domain, str) or len(domain) > 253 or not isinstance(ours, bool):
             raise Refusal(400, "send a domain and whether it is yours")
         family.decide(target, domain, ours)
+        return self._family(target)
+
+    def _company(self, target, body):
+        """What a person knows about their companies. This never touches a scope file."""
+        action = body.pop("action", None)
+        if not all(isinstance(value, str) for value in body.values()):
+            raise Refusal(400, "send texts")
+        if action == "enter":
+            family.enter(target, [body], body.get("was", ""))
+        elif action == "remove":
+            family.remove(target, body.get("name", ""))
+        elif action == "import":
+            family.enter(target, family.read_list(body.get("list", "")))
+        else:
+            raise Refusal(400, "unknown action")
+        return self._family(target)
+
+    def _family(self, target):
         scanner._give_back(model.STATE)
         self.server.events.send("state", {"target": target})
         return view.build(target, self.server.demo)["family"]

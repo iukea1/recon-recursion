@@ -409,10 +409,30 @@ Search for a CVE or a product in the page, or run `./bbot.sh affected mycorp CVE
 
 `./bbot.sh family mycorp "My Company"` lists the companies yours owns and domains that may be yours. The name is needed once; later runs refresh the answer. If several companies share the name, the kit shows their Wikidata numbers, and you use yours: `family mycorp Q95`.
 
-**Where it comes from.** The whole ownership graph of [Wikidata](https://www.wikidata.org) (CC0, about 7 MB, once a week) is downloaded and searched on your computer. Neither your company nor any domain is sent anywhere. The certificate check of `standard` and `full` scans also records which domains share a certificate and whom it was issued to.
+**Enter your own.** You know your acquisitions better than any public list. Press *Add company* on the page, or use the command. What you enter wins over the public list and survives every update, and the public list isn't needed at all.
+
+```bash
+./bbot.sh family mycorp "Tinkerfox" --enter --domains tinkerfox.com,tinkerfox.io --acquired 2025-04-01
+./bbot.sh family mycorp "Tinkerfox" --remove
+./bbot.sh family mycorp --import < acquisitions.csv
+```
+
+The first line of the CSV file names the columns. Only `company` is required; other columns are ignored:
+
+```csv
+company,domains,acquired,sold,owner
+Tinkerfox,tinkerfox.com tinkerfox.io,2025-04-01,,
+Bramble Labs,bramblelabs.com,2023,,Tinkerfox
+Oldmill Drives,,2016,2024-06-30,
+```
+
+A company with a name that is already there is changed. If one line is wrong, nothing is saved and the message says which company it is. On the page, press a company's name to change it.
+
+**Where the rest comes from.** The whole ownership graph of [Wikidata](https://www.wikidata.org) (CC0, about 7 MB, once a week) is downloaded and searched on your computer. Neither your company nor any domain is sent anywhere. The certificate check of `standard` and `full` scans also records which domains share a certificate and whom it was issued to.
 
 | Shown as | Because |
 |---|---|
+| Yours | You entered it, but no scope file covers it |
 | Likely yours | It is the website of a company you own, or on a certificate issued to one and shared with a domain in your scope |
 | Possibly yours | It shares a certificate with you, or a company you own has only a page there, or another company uses it too |
 | Not shown | It is in a scope file, on the blacklist, set aside with "Not ours", a hosting service, or on a certificate with more than ten domains |
@@ -494,6 +514,7 @@ Every profile can be started from here. `full`, and any other profile that is as
 | `GET /export/<target>/<file>`, `/shot/<target>/<scan>/<file>` | Downloads and screenshots |
 | `POST /api/scan/<target>`, `/api/verify/<target>/<id>` | Start a job; one at a time |
 | `POST /api/issue/<target>/<id>` | `accept`, `reopen`, `assign`, `note`, `close` |
+| `POST /api/company/<target>` | `enter`, `remove` or `import` companies |
 | `POST /api/domain/<target>` | Set a suggested domain aside, or restore it |
 | `POST /api/stop`, `/api/resume` | Emergency stop |
 

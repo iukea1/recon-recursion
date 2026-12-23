@@ -175,7 +175,7 @@ main:focus { outline: 0; }
 .mini { display: grid; gap: 10px; }
 .mini > div { display: flex; gap: 8px; flex-wrap: wrap; }
 
-input[type="text"], input[type="search"] { width: 100%; min-height: 40px; border: 1px solid var(--faint); border-radius: 3px; background: var(--bg); padding: 6px 12px; font-size: 16px; }
+input[type="text"], input[type="search"], select { width: 100%; min-height: 40px; border: 1px solid var(--faint); border-radius: 3px; background: var(--bg); padding: 6px 12px; font-size: 16px; }
 ::-webkit-search-cancel-button { display: none; }
 ::placeholder { color: var(--soft); opacity: 1; }
 
@@ -311,4 +311,7 @@ main { view-transition-name: view; background: var(--bg); } /* opaque, so that t
 .kin .row[style*="deep: 0"]::before { display: none; }
 .kin .gone .grow { text-decoration: line-through; text-decoration-color: var(--faint); }
 .off { color: var(--route); }
+.kin .row button { text-align: left; } .kin .row button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.entry label { display: grid; gap: 5px; font-weight: 580; } .entry label :is(input, select) { font-weight: 420; color: var(--ink); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 @media (max-width: 780px) { .claim .grow { flex-basis: 100%; } }
