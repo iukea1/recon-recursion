@@ -103,7 +103,7 @@ In detail, `cmd_scan` in `kit/__main__.py`:
 6. Reads `output.json` to see if the scan really finished. BBOT can exit with 0 after a failed start, so its exit code alone isn't trusted.
 7. Compares with the previous finished scan of the same target and profile.
 
-Exit codes: 0 success, 1 refused or failed, 2 wrong usage.
+Exit codes: 0 success, 1 refused or failed, 2 wrong usage, 130 stopped with Ctrl+C.
 
 At a terminal, the kit asks you to press Enter before BBOT starts. Without one, as in cron, or with `-- -y`, it starts straight away. BBOT itself runs detached from the keyboard, because its own prompt can stay invisible and look like a hang. Ctrl+C still stops a scan.
 

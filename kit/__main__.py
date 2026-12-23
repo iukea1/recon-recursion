@@ -171,6 +171,9 @@ def main(argv=None):
     except KitError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("\nstopped; an unfinished scan is not used for comparisons", file=sys.stderr)
+        return 130
     finally:
         _give_back(Path("~/.config/bbot").expanduser())  # BBOT creates its config files on first use
 

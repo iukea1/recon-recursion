@@ -97,3 +97,14 @@ def test_the_prompt_is_only_for_people(monkeypatch, tmp_path, terminal, extra, a
     cmd, options = commands[0]
     assert options["stdin"] is subprocess.DEVNULL  # BBOT must never wait on its own prompt
     assert "--yes" not in cmd  # it would also trust custom module folders
+
+
+def test_ctrl_c_during_a_scan_exits_cleanly(monkeypatch, tmp_path, capsys):
+    def interrupted(*_, **__):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(command_line, "SCANS", tmp_path)
+    monkeypatch.setattr("sys.stdin", type("In", (), {"isatty": lambda self: False})())
+    monkeypatch.setattr(command_line.subprocess, "run", interrupted)
+    assert main(["scan", "lab", "lab"]) == 130
+    assert "stopped" in capsys.readouterr().err
