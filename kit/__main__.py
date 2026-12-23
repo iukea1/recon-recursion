@@ -48,9 +48,13 @@ def cmd_scan(args):
         if args.dry_run:
             print("Dry run: allowed, nothing was scanned.")
             return 0
+        if sys.stdin.isatty() and not {"-y", "--yes"} & set(args.bbot_args):
+            _confirm()
         try:
             bbot = Path(sys.executable).with_name("bbot")  # the one the gate just consulted
-            code = subprocess.run([str(bbot), *bbot_args]).returncode
+            # BBOT's own "press enter" prompt can stay invisible, which looks like a hang, so
+            # _confirm asks instead. --yes would also skip it, but it trusts custom modules too.
+            code = subprocess.run([str(bbot), *bbot_args], stdin=subprocess.DEVNULL).returncode
         finally:
             _give_back(SCANS / name)
 
@@ -69,6 +73,13 @@ def cmd_scan(args):
     _give_back(new)
     print(diff.to_text(changes, old.name, new.name))
     return 0
+
+
+def _confirm():
+    try:
+        input("\nPress Enter to start, or Ctrl+C to cancel. ")
+    except (EOFError, KeyboardInterrupt):
+        raise KitError("cancelled, nothing was scanned") from None
 
 
 def _require_destinations(args, options):
