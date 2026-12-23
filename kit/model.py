@@ -19,7 +19,7 @@ from .diff import SCAN_DIR, in_scope
 SCANS = Path(os.environ.get("RECON_SCANS", "~/.bbot/scans")).expanduser()
 STATE = Path(os.environ.get("RECON_STATE", "~/.recon")).expanduser()
 EXTRA = "kit.json"  # written by the kit: {"modules": [all that ran], "findings": [...], "failed": {check: reason},
-# "silent": ["host:port" without a readable certificate]}
+# "silent": ["host:port" without a readable certificate], "rules": {module: version}}
 VERIFY = "verify-"  # profile prefix of proof-of-fix scans; they never count as regular scans
 SEVERITIES = ("INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL")
 CVE = re.compile(r"CVE-\d{4}-\d{4,7}", re.I)
@@ -42,7 +42,9 @@ class Snapshot:
     ports: dict = field(default_factory=dict)  # "host:port" -> {host, port, path}
     sites: dict = field(default_factory=dict)  # origin -> {url, host, port, title, status, body_hash, screenshot, path}
     tech: list = field(default_factory=list)  # [{name, version, cpe, host, port, url}]
+    tech_paths: dict = field(default_factory=dict)  # (origin, name, version) -> path
     findings: list = field(default_factory=list)  # see `finding`
+    rules: dict = field(default_factory=dict)  # "rule-<id>" -> which version of the rule was checked
     silent: frozenset = frozenset()  # "host:port" where the certificate check got no certificate to read
 
     @property
@@ -204,6 +206,9 @@ def load(scan_dir):
             }
             if row["name"] and row not in snap.tech:
                 snap.tech.append(row)
+                if row["url"]:
+                    key = (origin(row["url"]), row["name"], row["version"])
+                    snap.tech_paths.setdefault(key, _path(event, by_uuid))
         elif kind == "FINDING":
             snap.findings.append(
                 finding(
@@ -229,6 +234,7 @@ def load(scan_dir):
         added = json.loads(extra.read_text())
         snap.findings += added.get("findings", [])
         snap.silent = frozenset(added.get("silent") or ())
+        snap.rules = added.get("rules") or {}
         # BBOT records presets and flags, not always every module they resolve to.
         snap.modules = sorted(set(snap.modules) | set(added.get("modules", [])))
     snap.findings = list({f["id"]: f for f in snap.findings}.values())

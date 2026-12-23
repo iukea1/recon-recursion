@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from . import KitError, model
+from . import KitError, model, rules
 
 STORY = Path(__file__).with_name("demo_story.yml")
 SHOTS = Path(__file__).with_name("demo_shots")
@@ -298,7 +298,9 @@ class Scan:
         self._log(folder, failed)
         found = [self.check(about) for about in self.company.get("checks", [])]
         checks = self.company["checks_run"][self.profile]
-        extra = {"modules": sorted({*self.modules, *checks}), "findings": [f for f in found if f], "failed": {}}
+        own = rules.load()
+        extra = {"modules": sorted({*self.modules, *checks, *own}), "failed": {}, "rules": rules.marks(own)}
+        extra["findings"] = [f for f in found if f] + rules.findings(own, model.load(folder))
         (folder / model.EXTRA).write_text(json.dumps(extra, indent=2) + "\n")
         os.utime(folder, (self.clock, self.clock))
         return folder

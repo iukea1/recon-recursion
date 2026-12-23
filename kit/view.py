@@ -11,7 +11,7 @@ from urllib.parse import quote, urlsplit
 
 import kit
 
-from . import KitError, intel, limits, model, playbook, register, retire, scope, score, visual
+from . import KitError, intel, limits, model, playbook, register, retire, rules, scope, score, visual
 
 UNRESOLVED = ("open", "unseen")  # "unseen" was not seen lately, but nothing shows that it was fixed
 MAX_NODES = 250
@@ -129,6 +129,7 @@ def _signature(target):
     return (
         _now().date(),  # acceptances run out at midnight
         tuple((str(f), _stamp(f)) for f in files),
+        rules.signature(),
         tuple((str(f), _scan_signature(f)) for f in model.folders(target)),
     )
 

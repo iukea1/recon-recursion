@@ -25,7 +25,7 @@ import shutil
 import statistics
 from urllib.parse import urlsplit
 
-from . import KitError, hand_over, model
+from . import KitError, hand_over, model, rules
 
 FINDING = ("name", "module", "severity", "confidence", "host", "port", "url", "place", "description", "cves", "path")
 UNRESOLVED = ("open", "unseen")
@@ -146,8 +146,13 @@ def _verdict(issue, snap, health):
     ran = (set(snap.modules) | ALWAYS_ON) - set(health["skipped"])
     if issue["module"] not in ran:
         return None
+    finders = {issue["module"]}
+    if "rule" in issue:
+        finders |= set(issue["needs"])  # a rule sees only what these modules brought
+        if snap.rules.get(issue["module"]) != issue["rule"]:
+            return "unseen"  # the rule changed, not necessarily the place
     if _probed(issue, snap):
-        return "unseen" if issue["module"] in health["failed"] else "fixed"
+        return "fixed" if finders <= ran and not finders & set(health["failed"]) else "unseen"
     return "unseen" if set(issue["needs"]) <= ran else None
 
 
@@ -237,7 +242,7 @@ def _sighting(issue, finding, snap):
             if worse and issue["accepted_until"] and snap.at > accepted:
                 _end_acceptance(issue)  # a person accepted the smaller risk, not this one
                 _log(issue, snap.at, "reopened", "It became more severe")
-        issue.update({key: finding[key] for key in FINDING})
+        issue.update({key: finding[key] for key in (*FINDING, "rule") if key in finding})
         issue.update(last_seen=snap.at, last_scan=snap.name, profile=snap.profile, needs=_needs(finding, snap))
     if snap.at >= issue["judged_at"]:
         _is_there(issue, snap.at, f"{snap.profile} scan")
@@ -406,7 +411,8 @@ def sync(target, scans=None):
         for issue in register["issues"].values():
             issue["new"] = issue["first_scan"] == newest
     unreadable = [f.name for f in folders if not _ignored.get(f, (None, True))[1]]
-    return {**register, "unreadable": unreadable}
+    asked = {key: issue for key, issue in register["issues"].items() if not rules.retired(issue)}
+    return {**register, "issues": asked, "unreadable": unreadable}
 
 
 # Decisions by people

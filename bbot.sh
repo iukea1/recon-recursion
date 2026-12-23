@@ -50,5 +50,6 @@ exec docker run "${options[@]}" ${extra[@]+"${extra[@]}"} \
     -v "$root/kit:/recon/kit:ro" \
     -v "$root/presets:/recon/presets:ro" \
     -v "$root/targets:/recon/targets:ro" \
+    -v "$root/rules:/recon/rules:ro" \
     --entrypoint python \
     "$image" -m kit "$@"
