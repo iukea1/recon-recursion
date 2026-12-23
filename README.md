@@ -60,6 +60,24 @@ A new vulnerability is in the news. Type its CVE number or a product name, and s
 
 ![Search results for a CVE: likely affected systems and ones worth checking](docs/images/ui-affected.png)
 
+### Set your own rules
+
+Say what must never be on the internet, such as databases, remote desktops or admin tools. Six rules are included, and a new one is a few lines of text. A broken rule becomes an exposure with your own steps to close it.
+
+![An admin tool that breaks a rule, with its route on the map and the steps to close it](docs/images/ui-rule.png)
+
+```yaml
+test-system:
+  title: Hide the test system
+  risk: Test systems are often unpatched and hold copies of real data.
+  severity: LOW
+  when: {host: '^(dev|test|staging)[.-]'}
+  steps:
+    - Allow access only through the VPN.
+```
+
+[How rules work](DOCUMENTATION.md#exposure-rules)
+
 ### Show progress to management
 
 See the trend, the time it takes to fix things and what was proven fixed. Export a one-page report, or the data as CSV or JSON.
@@ -67,6 +85,10 @@ See the trend, the time it takes to fix things and what was proven fixed. Export
 | In the app | The one-page report |
 |---|---|
 | ![Report view with a trend chart and key figures](docs/images/ui-report.png) | ![Printable one-page executive report](docs/images/report.png) |
+
+### Feed your security tools
+
+Get new exposures in Slack. Send every change, from found to fixed, to Splunk or Elastic, or print it as JSON for anything else. Leaked secrets are masked first. [Set it up](DOCUMENTATION.md#alerts-and-scheduling)
 
 ### Use it your way
 
@@ -141,9 +163,10 @@ Everything also works without the app.
 | `./bbot.sh verify mycorp <issue>` | Check whether one issue is fixed |
 | `./bbot.sh affected mycorp CVE-2021-41773` | Search saved scans for a CVE or product |
 | `./bbot.sh report mycorp` | Write the one-page report |
+| `./bbot.sh feed mycorp` | Send issue changes to Splunk or Elastic. Add `--print` for JSON |
 | `./bbot.sh diff mycorp` | Compare the last two scans |
 | `./bbot.sh stop` and `resume` | Block all scans, and allow them again |
-| `./bbot.sh check` and `keys` | Check your scope files, and see which [API keys](DOCUMENTATION.md#api-keys-and-secrets) are set |
+| `./bbot.sh check` and `keys` | Check your scope files and rules, and see which [API keys](DOCUMENTATION.md#api-keys-and-secrets) are set |
 
 ## Learn more
 

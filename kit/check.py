@@ -1,6 +1,7 @@
 """Validate every preset and scope file. Resolves configuration only; never scans."""
 
-from . import PRESETS, TARGETS, KitError, scope
+from . import PRESETS, RULES, TARGETS, KitError, scope
+from . import rules as own
 from .gate import intensity, module_flags, resolve, with_flag
 
 
@@ -42,4 +43,20 @@ def targets():
             continue
         until = f"expired {loaded.expires}, scans refused" if loaded.expired() else f"valid until {loaded.expires}"
         rows.append((path.stem, True, f"{until}, up to {loaded.max_intensity}, authorized by {loaded.granted_by}"))
+    return rows
+
+
+def rules():
+    """[(file, ok, message)] for each file with exposure rules."""
+    rows, seen = [], {}
+    for path in sorted(RULES.glob("*.yml")):
+        try:
+            found = own.parse(path)
+            for module in found.keys() & seen.keys():
+                raise KitError(f"the rule '{module[len(own.PREFIX) :]}' is in rules/{seen[module]} too")
+        except KitError as e:
+            rows.append((path.stem, False, str(e)))
+            continue
+        seen |= dict.fromkeys(found, path.name)
+        rows.append((path.stem, True, f"{len(found)} rule{'s' if len(found) != 1 else ''}"))
     return rows

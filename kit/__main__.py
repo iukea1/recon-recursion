@@ -7,13 +7,16 @@ import signal
 import sys
 from pathlib import Path
 
-from . import KitError, affected, check, diff, intel, keys, limits, model, report, scanner, scope, view, web
+from . import (
+    PRESETS, KitError, affected, check, diff, feeds, gate, intel, keys, limits, model, report, scanner, scope, view, web,
+)  # fmt: skip
 
 
 def cmd_scan(args):
     at_terminal = sys.stdin.isatty()
     options = {
         "alerts": args.alerts,
+        "feed": args.feed,
         "server": args.server,
         "extra": args.bbot_args,
         "present": at_terminal,
@@ -125,6 +128,15 @@ def cmd_report(args):
     return 0
 
 
+def cmd_feed(args):
+    state = view.build(args.target)
+    if args.print:
+        print(feeds.lines(state), end="")
+        return 0
+    baked = gate.resolve(["-p", str(PRESETS / "passive.yml")])  # BBOT reads secrets.yml
+    return 0 if feeds.send(state, feeds.destinations(baked.config.get("modules", {}))) else 1
+
+
 def cmd_stop(args):
     if args.target:
         scope.load(args.target)
@@ -145,19 +157,19 @@ def cmd_intel(args):
 
 
 def cmd_check(args):
-    presets, targets = check.presets(), check.targets()
+    presets, targets, rules = check.presets(), check.targets(), check.rules()
     if args.json:
         rows = {
             kind: [{"name": n, "ok": ok, "detail": m} for n, ok, m in found]
-            for kind, found in (("presets", presets), ("targets", targets))
+            for kind, found in (("presets", presets), ("targets", targets), ("rules", rules))
         }
         print(json.dumps(rows, indent=2))
     else:
-        for title, found in (("Presets", presets), ("Targets", targets)):
+        for title, found in (("Presets", presets), ("Targets", targets), ("Rules", rules)):
             print(title)
             for name, ok, message in found:
                 print(f"  {'ok  ' if ok else 'FAIL'} {name:32} {message}")
-    return 0 if all(ok for _, ok, _ in presets + targets) else 1
+    return 0 if all(ok for _, ok, _ in presets + targets + rules) else 1
 
 
 def cmd_keys(args):
@@ -196,11 +208,12 @@ def parser():
     s.add_argument("target", help="name of a scope file in targets/, without .yml")
     s.add_argument("profile", nargs="?", default="passive", help="preset name (default: passive)")
     s.add_argument("--alerts", action="store_true", help="send one summary of new issues to Slack")
+    s.add_argument("--feed", action="store_true", help="send issue changes to Splunk or Elastic")
     s.add_argument("--server", action="store_true", help="send results to BBOT Server")
     s.add_argument("--dry-run", action="store_true", help="run the authorization check only")
     s.set_defaults(run=cmd_scan)
 
-    c = sub.add_parser("check", help="validate presets and scope files without scanning")
+    c = sub.add_parser("check", help="validate presets, scope files and rules without scanning")
     c.set_defaults(run=cmd_check)
     k = sub.add_parser("keys", help="show which API keys are configured, never their values")
     k.set_defaults(run=cmd_keys)
@@ -224,6 +237,10 @@ def parser():
     r.add_argument("target")
     r.add_argument("-o", "--output", help="file name, or - for standard output (default: <target>-report.html)")
     r.set_defaults(run=cmd_report)
+    f = sub.add_parser("feed", help="send issue changes to Splunk or Elastic")
+    f.add_argument("target")
+    f.add_argument("--print", action="store_true", help="print all of them as JSON lines instead, for any other tool")
+    f.set_defaults(run=cmd_feed)
     for name, what in (("stop", "end running scans and refuse new ones"), ("resume", "allow scans again")):
         t = sub.add_parser(name, help=what)
         t.add_argument("target", nargs="?", help="default: every target")

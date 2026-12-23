@@ -24,9 +24,10 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from . import PRESETS, KitError, diff, gate, health, model, scope
+from . import PRESETS, KitError, diff, gate, health, model, rules, scope
 
 LOOK_EVERY = 0.5  # seconds between looks at the stop flags and the clock
+KNOCK_SECONDS = 6
 GRACE = 15  # seconds BBOT gets to clean up after SIGINT, before SIGKILL
 CONTROL = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]")
 BBOT = Path(sys.executable).with_name("bbot")  # the one that belongs to the library the gate asks
@@ -34,12 +35,13 @@ MESSAGE = re.compile(r"\[[A-Z]{4}\] ")  # BBOT's own messages; events look like 
 MAX_FOLDERS = 8  # of one address, that a recheck visits
 
 
-def run(target, profile, *, alerts=False, server=False, extra=(), present=False, emit=print, dry_run=False):
+def run(target, profile, *, alerts=False, feed=False, server=False, extra=(), present=False, emit=print, dry_run=False):
     """Scan a target. `present` means that a person confirmed this very scan; only callers that asked may set it."""
     from . import alerts as slack
-    from . import intel, register, visual
+    from . import feeds, intel, register, view, visual
 
     allowed = scope.load(target)
+    own_rules = rules.load()  # a mistake in them should show now, not after hours of scanning
     name = _name(allowed, profile)
     addons = ["reports", *(["server"] if server else [])]
     with tempfile.TemporaryDirectory() as tmp:
@@ -47,6 +49,7 @@ def run(target, profile, *, alerts=False, server=False, extra=(), present=False,
         baked = gate.resolve(args)
         modules = gate.authorize(allowed, baked, name, present is True)
         _require_destinations(alerts, server, baked.config.get("modules", {}))
+        feed_to = feeds.destinations(baked.config.get("modules", {})) if feed else {}
         emit(f"Target:     {', '.join(allowed.targets)}")
         emit(f"Excluded:   {', '.join(allowed.blacklist) or 'nothing'}")
         emit(f"Authorized: {allowed.granted_by}, until {allowed.expires} {allowed.reference}".rstrip())
@@ -62,7 +65,7 @@ def run(target, profile, *, alerts=False, server=False, extra=(), present=False,
     scan_dir = model.SCANS / name
     active = gate.intensity(modules) != "passive" and allowed.kind != "supplier"
     emit("Scan finished. Running the kit's own checks.")
-    _add_checks(allowed, scan_dir, _ran(baked), active, known)
+    _add_checks(allowed, scan_dir, _ran(baked), active, known, own_rules)
     changes = _changes(target, profile, emit)
     _give_back(scan_dir)
 
@@ -71,6 +74,8 @@ def run(target, profile, *, alerts=False, server=False, extra=(), present=False,
     visual.compare(target)  # reading screenshots is slow, and the result is kept for the page
     if alerts:
         slack.send(found, name, baked.config["modules"]["slack"]["webhook_url"], emit)
+    if feed_to:
+        feeds.send(view.build(target), feed_to, emit)
     _give_back(model.STATE)
     return {"name": name, "dir": scan_dir, "changes": changes, "health": health.report(scan_dir)}
 
@@ -243,13 +248,16 @@ def _discard(scan_dir):
 # After a scan
 
 
-def _add_checks(allowed, scan_dir, modules, active, known):
+def _add_checks(allowed, scan_dir, modules, active, known, own_rules):
     from . import checks
 
     may_continue = functools.partial(_reason_to_stop, allowed)
-    found = checks.run(allowed, model.load(scan_dir), active, known=known, may_continue=may_continue)
-    kit = {"modules": sorted(modules | set(found["ran"])), "findings": found["findings"], "failed": found["failed"]}
+    snap = model.load(scan_dir)
+    found = checks.run(allowed, snap, active, known=known, may_continue=may_continue)
+    kit = {"modules": sorted(modules | set(found["ran"]) | set(own_rules)), "failed": found["failed"]}
+    kit["findings"] = found["findings"] + rules.findings(own_rules, snap)
     kit["silent"] = found.get("silent", [])
+    kit["rules"] = rules.marks(own_rules)
     _write(scan_dir / model.EXTRA, json.dumps(kit, indent=1))
 
 
@@ -279,6 +287,8 @@ def verify(target, issue_id, *, present=False, emit=print):
         raise KitError(f"'{target}' has no issue '{issue_id}'. Use issues {target} --all to list them.")
     if issue["module"] in checks.CHECKS:
         answer = _verify_check(allowed, issue, emit)
+    elif "rule" in issue and not issue["url"]:
+        answer = _verify_port(allowed, issue, emit)
     else:
         answer = _verify_scan(allowed, issue, present is True, emit)
     emit(f"Result: {answer[0]}. {answer[1]}")
@@ -318,6 +328,36 @@ def _verify_check(allowed, issue, emit):
     return "gone", "The check ran again and found nothing.", ""
 
 
+def _verify_port(allowed, issue, emit):
+    """A rule about an open port: (result, detail, scan). One connection per address says it all."""
+    host, port = issue["host"], issue["port"]
+    gate.may_recheck(allowed, host, active=True)
+    addresses = _addresses(host)
+    gate.may_recheck(allowed, host, active=True, addresses=addresses)
+    emit(_clean(f"Checking again: {issue['name']} ({issue['place']})"))
+
+    async def knock(address):
+        try:
+            _, writer = await asyncio.wait_for(asyncio.open_connection(address, port), KNOCK_SECONDS)
+        except ConnectionRefusedError:
+            return "closed"
+        except (OSError, asyncio.TimeoutError):
+            return "silent"
+        writer.close()
+        return "open"
+
+    async def everywhere():
+        return set(await asyncio.gather(*map(knock, addresses)))
+
+    answers = asyncio.run(everywhere())
+    if "open" in answers:
+        return "still-there", f"Port {port} still accepts connections.", ""
+    if answers == {"closed"}:
+        return "gone", f"The server answered that port {port} is closed.", ""
+    text = "A firewall may block it now, or the server is down. If you blocked it, close the issue."
+    return "unreachable", f"Port {port} did not answer. {text}", ""
+
+
 def _addresses(host):
     """Where the name points right now. An address from an old scan may belong to someone else by now."""
     from . import checks
@@ -342,13 +382,20 @@ def _verify_scan(allowed, issue, present, emit):
     """Issues found by BBOT: (result, detail, scan)."""
     host, seeds = _place(issue)
     gate.may_recheck(allowed, host)
+    own_rules = {}
     profile, finder = issue["profile"], issue["module"]
+    if "rule" in issue:  # judged by the kit, from what BBOT sees on the website
+        own_rules, finder = {finder: rules.load().get(finder)}, "http"
+        if not own_rules[issue["module"]] or own_rules[issue["module"]]["mark"] != issue["rule"]:
+            raise KitError("the rule behind this issue has changed. Run a normal scan instead.")
     name = _name(allowed, profile, model.VERIFY)
     original = gate.resolve(["-p", str(PRESETS / f"{profile}.yml")])
     if finder not in _ran(original):
         raise KitError(
             f"the profile '{profile}' no longer uses {finder}, which found this issue. Run a normal scan instead."
         )
+    if own_rules and (lost := set(issue["needs"]) - _ran(original)):
+        raise KitError(f"the profile '{profile}' no longer uses {', '.join(sorted(lost))}. Run a normal scan instead.")
     trail = {step.get("module") for step in issue["path"]}
     preset = dataclasses.replace(allowed, targets=[host], strict=True).as_preset() | {
         "seeds": seeds,
@@ -368,7 +415,9 @@ def _verify_scan(allowed, issue, present, emit):
             _bbot(allowed, args, name, emit)
         except KitError as e:
             return "inconclusive", str(e), name
-    _write(model.SCANS / name / model.EXTRA, json.dumps({"modules": sorted(_ran(baked)), "findings": [], "failed": {}}))
+    found = rules.findings(own_rules, model.load(model.SCANS / name))
+    kit = {"modules": sorted(_ran(baked) | set(own_rules)), "findings": found, "failed": {}}
+    _write(model.SCANS / name / model.EXTRA, json.dumps(kit))
     _give_back(model.SCANS / name)
     return *_conclude(issue, host, model.SCANS / name, _ran(baked), trail), name
 

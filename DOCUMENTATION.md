@@ -52,8 +52,10 @@ It is a set of small Python modules and one local web page. There is no database
 | **Scanning** | |
 | `kit/scanner.py` | Starts and watches BBOT, for scans and for rechecks |
 | `kit/checks.py` | Email, lookalike domains and certificates, which BBOT doesn't report |
+| `kit/rules.py`, `rules/` | Your own rules about what may never be exposed |
 | `kit/health.py` | What a scan could not see, from BBOT's log |
 | `kit/alerts.py` | One Slack message with what is new |
+| `kit/feeds.py` | Issue changes for Splunk, Elastic and other tools |
 | **Understanding** | |
 | `kit/model.py` | Turns a scan folder into clean data, and hides secrets |
 | `kit/diff.py` | What changed between two scans |
@@ -83,6 +85,7 @@ flowchart LR
     scanner --> checks
     bbot --> folder[(scan folder)]
     checks --> folder
+    rules --> folder
     folder --> model --> register[(register)]
     health --> register
     model --> diff
@@ -95,6 +98,7 @@ flowchart LR
     view --> web --> ui[kit/ui]
     view --> report
     view --> exports
+    view --> feeds
     scanner -. "verify one issue" .-> register
 ```
 
@@ -356,6 +360,37 @@ Together with BBOT's modules, the kit covers leaked secrets (`trufflehog`, `bads
 
 `playbooks.yml` holds the texts for closing a finding. Each entry has a pattern, a title that says what to do, the risk in one sentence, steps, the team it usually belongs to, and the usual effort. The first match wins, and the last entry matches everything.
 
+## Exposure rules
+
+A rule says what may never be reachable from the internet. Every scan is checked against all files in `rules/`. That contacts nothing extra, because rules only look at what the scan already found. A broken rule becomes an issue like any other: it gets a score, shows your steps, triggers alerts, and stays open until it is proven fixed.
+
+`rules/common.yml` comes with six: public databases, remote desktop, file shares, container control ports, unencrypted logins and admin tools. Edit them, or add a file:
+
+```yaml
+test-system:
+  title: Hide the test system
+  risk: Test systems are often unpatched and hold copies of real data.
+  severity: LOW
+  when: {host: '^(dev|test|staging)[.-]'}
+  steps:
+    - Allow access only through the VPN.
+```
+
+| Condition | Compared with |
+|---|---|
+| `port` | An open port, or a list of them |
+| `host` | The host name, as a regular expression |
+| `title` | The website's title, as a regular expression |
+| `tech` | The website's software and version, such as `Jenkins 2.426`, as a regular expression |
+
+All conditions in one `when` must match. A list of conditions means that any of them is enough. `./bbot.sh check` finds mistakes, and a scan refuses to start with one.
+
+- **Ports** need a source that sees them: the `full` profile, or Shodan's public data in `passive`. **Titles and software** need `standard` or `full`.
+- A website that answers with a login (401, 403 or 407) does not break a rule.
+- **Check if fixed** connects to a port once. Closed is proof. No answer is not, because the server may just be down. If you blocked the port in a firewall, close the issue by hand.
+- If you change a rule's condition, its old issues become *unseen* rather than fixed, until a scan finds them again. If you delete a rule, they are hidden, and return with the rule.
+- To allow an exception, accept the issue with a reason and a date.
+
 ## Suggestions: looks and leftovers
 
 **Changed looks.** `visual.py` reduces each screenshot to the brightness and contrast of a 32×32 grid and compares it with the scan before, together with title and status. It reports three things: possibly defaced, a new login page, or clearly different. Clocks, banners and cookie notices stay below the threshold. BBOT's image has no imaging library, so `jpeg.py` reads the coarse part of a JPEG in plain Python.
@@ -418,6 +453,15 @@ Git ignores `custom_bbot/`, `secrets.yml`, `.env` and your scope files.
 
 For Slack, set `modules.slack.webhook_url` in `secrets.yml` and add `--alerts`. After the scan, the kit sends one message with the issues that are new or came back, medium severity and up. If there are none, it sends nothing. The kit does this itself, because BBOT's own Slack module would post leaked secrets in full.
 
+**Splunk and Elastic.** Fill in `modules.splunk` or `modules.elastic` in `secrets.yml`, and add `--feed` to a scan. Or run `./bbot.sh feed mycorp` at any time, for example after scans started from the page. It sends what happened to each issue: found, fixed, came back, accepted and so on.
+
+- Each event is sent once per destination. If a server is down, the next feed sends the rest. The first feed sends the whole history.
+- Addresses must start with `https://`, and the certificate is always verified. For a certificate from your own CA, mount it with `RECON_DOCKER_ARGS` and set `SSL_CERT_FILE` there.
+- For Elastic, use the document address, such as `https://es.example.com:9200/recon-issues/_doc`.
+- For any other tool, `./bbot.sh feed mycorp --print` writes all events as JSON lines. Each has an `event_id` to recognize repeats.
+
+BBOT has outputs for these tools too, but they send every raw event, leaked secrets included.
+
 Copy a schedule from `examples/` and adjust the path and target name. Schedule `passive` or `standard`. The gate refuses nuclei without a person present.
 
 ## BBOT Server
@@ -463,7 +507,7 @@ Then scan with `--server`, and query with BBOT's `bbctl` or the API documented a
 
 `tests/lab.sh` starts web servers on an internal Docker network with no route out, scans them, plants a "forgotten" staging server with an exposed `.git` folder, scans again, and checks that exactly that is reported.
 
-Then it closes the finding: a recheck says it is still there, a stopped server does not count as fixed, and after the folder is removed it is proven fixed. Last, it writes the report and opens the page with and without the link.
+It also breaks an exposure rule, and proves it kept again. Then it closes the finding: a recheck says it is still there, a stopped server does not count as fixed, and after the folder is removed it is proven fixed. Last, it writes the report and opens the page with and without the link.
 
 `.github/workflows/check.yml` runs both on every pull request. Every Monday it also runs `make verify` against the **newest** BBOT. A failure there means the next upgrade needs work; the pinned version is unaffected.
 
@@ -478,6 +522,10 @@ Then it closes the finding: a recheck says it is still there, a stopped server d
 **Add a gate rule.** Add it to `authorize()` and add the refused case to `tests/test_gate.py`.
 
 **Add advice for a finding.** Add an entry to `kit/playbooks.yml` above the last one. `tests/test_playbook.py` checks its form.
+
+**Add an exposure rule.** Add it to a file in `rules/`, then run `./bbot.sh check`. No code is needed.
+
+**Add a feed.** Write a function in `kit/feeds.py` that returns address, body and headers, and add it to `destinations()` and `send()`.
 
 **Add a check of our own.** Write an async function in `kit/checks.py`, add it to `CHECKS`, and give `health.BLIND` the sentence for when it fails. Return places without an answer as failed.
 
@@ -518,4 +566,4 @@ Then it closes the finding: a recheck says it is still there, a stopped server d
 - Matching a CVE to a product works for CVEs on the KEV list. For others, only what a scan reported can be matched.
 - A site that stops accepting connections isn't suggested for shutdown until its name stops resolving.
 - `retirejs` needs `raw.githubusercontent.com`. If it is unreachable, BBOT ends the `standard` or `full` scan.
-- Slack delivery and scans over the public internet have not been tested as part of this repo. The lab covers the rest offline.
+- Slack, Splunk and Elastic delivery and scans over the public internet have not been tested as part of this repo. The lab covers the rest offline.

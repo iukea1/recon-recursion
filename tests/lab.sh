@@ -36,7 +36,7 @@ expect() { # description, command...
 docker network create --internal "$net" >/dev/null
 mkdir -p "$work/www" "$work/dev" "$work/staging/.git"
 echo '<title>Lab home</title><h1>Lab home</h1><a href="http://dev.lab.test:8080/">dev</a>' >"$work/www/index.html"
-echo '<title>Lab dev</title><h1>Development server</h1>' >"$work/dev/index.html"
+echo '<title>Lab dev Jenkins</title><h1>Development server</h1>' >"$work/dev/index.html"
 serve www 80 lab.test www.lab.test
 serve dev 8080 dev.lab.test
 
@@ -84,6 +84,19 @@ expect "the removed folder is proven fixed" answer "Result: gone"
 expect "the register remembers the fix" python3 -c "
 import json, sys
 sys.exit(next(i['status'] for i in json.load(open(sys.argv[1])) if i['id'] == sys.argv[2]) != 'fixed')" "$work/issues.json" "$issue"
+
+echo "== an exposure rule =="
+issue="$(python3 -c "
+import json, sys
+print(next(i['id'] for i in json.load(open(sys.argv[1])) if i['module'] == 'rule-admin-tool' and i['status'] == 'open'))" "$work/issues.json")"
+expect "the admin tool still breaks the rule" answer "Result: still-there"
+echo '<title>Lab dev</title><h1>Development server</h1>' >"$work/dev/index.html"
+expect "without it, the rule is proven kept" answer "Result: gone"
+"$root/bbot.sh" feed lab --print </dev/null >"$work/feed.jsonl"
+expect "the feed tells the whole story" python3 -c "
+import json, sys
+seen = {r['event'] for r in map(json.loads, open(sys.argv[1])) if r['issue']['id'] == sys.argv[2]}
+sys.exit(not {'found', 'fixed'} <= seen)" "$work/feed.jsonl" "$issue"
 expect "the report is written" sh -c "cd '$work' && '$root/bbot.sh' report lab </dev/null && grep -q '</html>' lab-report.html"
 
 echo "== the page =="

@@ -6,6 +6,8 @@ from pathlib import Path
 
 import yaml
 
+from . import rules
+
 FILE = Path(__file__).with_name("playbooks.yml")
 TEMPLATE = re.compile(r"^template: \[([^\]]*)\]")
 
@@ -34,6 +36,8 @@ def _matches(rule, issue):
 
 def guide(issue):
     """The Playbook for an issue or finding. There is always one."""
+    if own := rules.guide(issue):
+        return own
     book = _book()
     entry = next((e for e in book["playbooks"] if any(_matches(rule, issue) for rule in e["match"])), None)
     if not entry:

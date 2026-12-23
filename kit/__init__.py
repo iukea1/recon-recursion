@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PRESETS = ROOT / "presets"
 TARGETS = ROOT / "targets"
+RULES = ROOT / "rules"
 
 
 class KitError(Exception):

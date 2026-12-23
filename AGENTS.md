@@ -30,6 +30,8 @@ Without Docker, prefix `RECON_ENGINE=local PYTHON=.venv/bin/python` to use every
 - May this scan run: `kit/gate.py`. Is the scope file valid: `kit/scope.py`.
 - Hours, speed and the stop flags: `kit/limits.py`.
 - Starting BBOT, for scans and rechecks: `kit/scanner.py`. Checks BBOT doesn't have: `kit/checks.py`.
+- What may never be exposed: `rules/*.yml`, read by `kit/rules.py`.
+- Slack messages: `kit/alerts.py`. Splunk, Elastic and JSON lines: `kit/feeds.py`.
 - Reading scan folders: `kit/model.py`. Other modules use its `Snapshot`. Only `kit/diff.py` also reads `output.json`.
 - What we know about an issue over time: `kit/register.py`. How urgent it is: `kit/score.py`. How to close it: `kit/playbooks.yml`.
 - What the page, report and exports show: `kit/view.py` first, then `kit/ui/`, `kit/report.py` or `kit/exports.py`.
@@ -43,6 +45,7 @@ Without Docker, prefix `RECON_ENGINE=local PYTHON=.venv/bin/python` to use every
 - Scan folders are named `<target>.<profile>.<YYYYMMDD-HHMMSS>`; `diff.SCAN_DIR` parses that.
 - Mount only `scans/`, never all of `/root/.bbot`, and keep `--no-deps` in Docker. See "The container" in DOCUMENTATION.md.
 - Errors the user can fix are raised as `KitError`: one line that says what to do next.
+- A changed or deleted exposure rule never proves a fix.
 - `full` scans and invasive rechecks need a person: a terminal, or the target's name typed in the page. Never add a way around it.
 - The page stays on 127.0.0.1, and every POST needs the cookie and the key.
 - Only whole public lists are downloaded. Never look up a single CVE, host or product at an outside service.

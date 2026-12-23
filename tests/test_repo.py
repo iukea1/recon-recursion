@@ -25,7 +25,7 @@ def cli(*args, **env):
 
 
 def test_all_presets_and_scope_files_load():
-    failed = [row for row in check.presets() + check.targets() if not row[1]]
+    failed = [row for row in check.presets() + check.targets() + check.rules() if not row[1]]
     assert not failed
 
 
@@ -198,3 +198,11 @@ def test_the_page_is_never_published_beyond_this_machine():
     script = (ROOT / "bbot.sh").read_text()
     published = [line for line in script.splitlines() if "(-p " in line or "--publish" in line]
     assert published and all('"127.0.0.1:$port:' in line for line in published)
+
+
+def test_a_feed_without_settings_says_what_to_do(tmp_path):
+    for args in (("feed", "lab"), ("scan", "lab", "passive", "--feed", "--dry-run")):
+        out = cli(*args, HOME=str(tmp_path))
+        assert out.returncode == 1 and "modules.splunk" in out.stderr, out.stderr
+    out = cli("feed", "lab", "--print", HOME=str(tmp_path))
+    assert (out.returncode, out.stdout) == (0, "")
