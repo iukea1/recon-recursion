@@ -1,8 +1,18 @@
-# bbot config, API keys and scan output
+# BBOT config, API keys and scan output
 custom_bbot/
 secrets.yml
+.env
 scans/
 *.sqlite3
 debug.log
+
+# Scope files name real targets. Only the example and the local lab are shared.
+targets/*
+!targets/example.yml
+!targets/lab.yml
+
+__pycache__/
+.pytest_cache/
+.ipynb_checkpoints/
 .venv/
 .DS_Store

@@ -1,0 +1,6 @@
+description: Files written by every scan, on top of BBOT's defaults (json, csv, txt)
+output_modules:
+  - subdomains
+  - asset_inventory
+  - web_report
+  - sqlite

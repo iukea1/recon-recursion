@@ -1,0 +1,8 @@
+# The local test lab started by tests/lab.sh. It exists only on a private Docker network.
+description: Local test lab
+authorization:
+  granted_by: You, on your own machine
+  expires: 2099-12-31
+  max_intensity: standard
+targets:
+  - lab.test

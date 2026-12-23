@@ -1,0 +1,67 @@
+#!/bin/bash
+# End-to-end test: scans a throwaway lab twice, with a planted change in between.
+# The lab network is internal, so nothing can leave this machine.
+# Usage: tests/lab.sh [directory to keep the results in]
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+image="${RECON_IMAGE:-blacklanternsecurity/bbot:$(cat "$root/.bbot-version")-full}"
+net="recon-lab-$$"
+work="$(mktemp -d)"
+# Extra scan options, e.g. LAB_ARGS=--server
+read -r -a lab_args <<<"${LAB_ARGS:-}"
+export RECON_DATA="${1:-$work/data}" RECON_DOCKER_ARGS="--network $net"
+
+cleanup() {
+    docker rm -f "$net-www" "$net-dev" "$net-staging" >/dev/null 2>&1 || true
+    docker network rm "$net" >/dev/null 2>&1 || true
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+serve() { # name port host...
+    local name="$1" port="$2" aliases=() host
+    shift 2
+    for host in "$@"; do aliases+=(--network-alias "$host"); done
+    docker run -d --name "$net-$name" --network "$net" "${aliases[@]}" -v "$work/$name:/www:ro" -w /www \
+        --entrypoint python "$image" -m http.server "$port" >/dev/null
+}
+
+expect() { # description, command...
+    local what="$1"
+    shift
+    if "$@" >/dev/null; then echo "ok   $what"; else echo "FAIL $what"; exit 1; fi
+}
+
+docker network create --internal "$net" >/dev/null
+mkdir -p "$work/www" "$work/dev" "$work/staging/.git"
+echo '<title>Lab home</title><h1>Lab home</h1><a href="http://dev.lab.test:8080/">dev</a>' >"$work/www/index.html"
+echo '<title>Lab dev</title><h1>Development server</h1>' >"$work/dev/index.html"
+serve www 80 lab.test www.lab.test
+serve dev 8080 dev.lab.test
+
+"$root/bbot.sh" scan lab lab ${lab_args[@]+"${lab_args[@]}"} </dev/null
+
+echo "== planting a forgotten staging server =="
+echo '<title>Lab staging</title><h1>Staging, do not index</h1>' >"$work/staging/index.html"
+printf '[core]\n\trepositoryformatversion = 0\n' >"$work/staging/.git/config"
+serve staging 8081 staging.lab.test
+echo '<a href="http://staging.lab.test:8081/">staging</a>' >>"$work/www/index.html"
+
+"$root/bbot.sh" scan lab lab ${lab_args[@]+"${lab_args[@]}"} </dev/null
+"$root/bbot.sh" diff lab --json </dev/null >"$work/diff.json"
+newest="$(find "$RECON_DATA/.bbot/scans" -mindepth 1 -maxdepth 1 -name 'lab.lab.*' | sort | tail -1)"
+
+echo "== checks =="
+expect "new host is reported" grep -q '"staging.lab.test"' "$work/diff.json"
+expect "new port is reported" grep -q '"staging.lab.test:8081"' "$work/diff.json"
+expect "exposed .git folder is reported as a finding" grep -qi 'staging.lab.test:8081/.git' "$work/diff.json"
+expect "nothing is reported as gone" python3 -c "
+import json, sys
+sys.exit(any(k['gone'] for k in json.load(open(sys.argv[1]))['changes'].values()))" "$work/diff.json"
+expect "changes.md is written" test -s "$newest/changes.md"
+expect "web report is written" test -s "$newest/web_report.html"
+expect "screenshots are taken" compgen -G "$newest/gowitness/screenshots/*"
+expect "no tools were installed at scan time" sh -c "! grep -q 'Installing module dependencies' '$newest/scan.log'"
+expect "results belong to the current user" test -O "$newest/output.json"
+echo "Lab passed."

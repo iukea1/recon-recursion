@@ -1,8 +1,6 @@
-description: Subdomain enumeration + basic web scan + nuclei
-
+description: Subdomain enumeration + web scan + nuclei (kept for existing users; prefer full)
 include:
   - subdomain-enum
-  - web-basic
-
+  - web
 modules:
   - nuclei

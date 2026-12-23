@@ -1,0 +1,9 @@
+description: Send findings to Slack. Set modules.slack.webhook_url in secrets.yml.
+output_modules:
+  - slack
+config:
+  modules:
+    slack:
+      event_types:
+        - FINDING
+      min_severity: MEDIUM

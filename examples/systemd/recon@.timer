@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly passive recon scan of %i
+
+[Timer]
+OnCalendar=*-*-* 02:17
+RandomizedDelaySec=20m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
